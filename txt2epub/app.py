@@ -36,7 +36,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-from . import __version__, txt2md, update
+from . import __version__, single, txt2md, update
 
 APP_TITLE = 'EPUB 변환기 (pandoc)'
 PANDOC_INSTALL_URL = 'https://pandoc.org/installing.html'
@@ -2255,6 +2255,12 @@ def main(argv=None):
         return selftest(args.selftest or None)
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv[:1])
+    # 이미 떠 있으면 그 창을 앞으로 띄우고 끝냄. 결과 파일을 달라고 했으면 busy 로 알림
+    instance = single.acquire(single.default_name('txt2epub'))
+    if instance is None:
+        if args.result_json:
+            Path(args.result_json).write_text(json.dumps({'status': 'busy'}, ensure_ascii=False), encoding='utf-8')
+        return 1
     app.setApplicationName(APP_TITLE)
     app.setStyle('Fusion')
     app.setWindowIcon(QIcon(make_icon_pixmap(256)))
@@ -2263,6 +2269,7 @@ def main(argv=None):
     QGuiApplication.styleHints().colorSchemeChanged.connect(
         lambda _: settings.value('theme', 'system') == 'system' and apply_theme(app, 'system'))
     w = App(args)
+    instance.on_message(lambda _: (w.setWindowState(w.windowState() & ~Qt.WindowMinimized), w.show(), w.raise_(), w.activateWindow()))
     sys.excepthook = lambda *exc: w.on_unhandled(*exc)
     w.show()
     w.raise_()
