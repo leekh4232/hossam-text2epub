@@ -10,6 +10,7 @@ import getpass
 import re
 import sys
 import time
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QDir, QLockFile
@@ -24,6 +25,22 @@ def default_name(app: str) -> str:
     return f"{app}-" + re.sub(r"[^A-Za-z0-9_.-]", "_", user)
 
 
+def _place(filename: str) -> str:
+    """잠금 파일과 맥의 소켓 파일을 둘 경로.
+
+    맥의 임시 폴더는 실행한 쪽의 TMPDIR 에 따라 달라지고 오래된 파일이 저절로 지워지므로 홈 폴더를 쓴다.
+    """
+    if sys.platform != "darwin":
+        return QDir(QDir.tempPath()).filePath(filename)
+    folder = Path.home() / ".config" / "txt2epub"
+    folder.mkdir(parents=True, exist_ok=True)
+    return str(folder / filename)
+
+
+def _socket(name: str) -> str:
+    return _place(name + ".sock") if sys.platform == "darwin" else name
+
+
 def notify(name: str, message: bytes, wait: float = 3.0) -> bool:
     """실행 중인 프로그램에 message 를 보낸다. 상대가 막 켜져 소켓을 열기 전이면 wait 초까지 다시 시도한다."""
     if sys.platform == "win32":
@@ -33,7 +50,7 @@ def notify(name: str, message: bytes, wait: float = 3.0) -> bool:
     end = time.monotonic() + wait
     while True:
         sock = QLocalSocket()
-        sock.connectToServer(name)
+        sock.connectToServer(_socket(name))
         if sock.waitForConnected(500):
             sock.write(message)
             sock.waitForBytesWritten(1000)
@@ -50,11 +67,11 @@ class Instance:
     def __init__(self, name: str, lock: QLockFile) -> None:
         self._lock = lock
         self._handler: Callable[[bytes], None] | None = None
-        QLocalServer.removeServer(name)  # 강제로 끝난 프로그램이 남긴 소켓 파일(맥)
+        QLocalServer.removeServer(_socket(name))  # 강제로 끝난 프로그램이 남긴 소켓 파일(맥)
         self._server = QLocalServer()
         self._server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self._server.newConnection.connect(self._accept)
-        self._server.listen(name)  # 실패해도 잠금은 쥐었으므로 중복 실행은 막힌다
+        self._server.listen(_socket(name))  # 실패해도 잠금은 쥐었으므로 중복 실행은 막힌다
 
     def on_message(self, handler: Callable[[bytes], None]) -> None:
         self._handler = handler
@@ -80,7 +97,7 @@ class Instance:
 
 def acquire(name: str, message: bytes = b"open") -> Instance | None:
     """첫 실행이면 Instance 를 돌려준다. 이미 실행 중이면 그쪽에 message 를 보내고 None 을 돌려준다."""
-    lock = QLockFile(QDir(QDir.tempPath()).filePath(name + ".lock"))
+    lock = QLockFile(_place(name + ".lock"))
     lock.setStaleLockTime(0)  # 오래됐다는 이유로는 풀지 않음. 잠근 프로세스가 없을 때만 풂
     if not lock.tryLock(0):
         notify(name, message)

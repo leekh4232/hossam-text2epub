@@ -2238,6 +2238,18 @@ def selftest(out):
     return 0 if ok else 1
 
 
+def bring_to_front(w):
+    """최소화했거나 다른 창에 가려진 창을 맨 앞으로 가져온다."""
+    minimized = w.isMinimized()
+    w.setWindowState(w.windowState() & ~Qt.WindowMinimized)
+    w.show()
+    w.raise_()
+    w.activateWindow()
+    if minimized and sys.platform == 'darwin':
+        # 맥은 Dock 에서 펼치는 중인 창의 활성화 요청을 무시하므로, 펼치기 시작한 뒤 한 번 더 요청한다
+        QTimer.singleShot(200, w, lambda: (w.raise_(), w.activateWindow()))
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -2269,7 +2281,7 @@ def main(argv=None):
     QGuiApplication.styleHints().colorSchemeChanged.connect(
         lambda _: settings.value('theme', 'system') == 'system' and apply_theme(app, 'system'))
     w = App(args)
-    instance.on_message(lambda _: (w.setWindowState(w.windowState() & ~Qt.WindowMinimized), w.show(), w.raise_(), w.activateWindow()))
+    instance.on_message(lambda _: bring_to_front(w))
     sys.excepthook = lambda *exc: w.on_unhandled(*exc)
     w.show()
     w.raise_()

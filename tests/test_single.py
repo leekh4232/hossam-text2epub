@@ -1,15 +1,34 @@
 """한 번만 실행: 두 번째 실행은 자리를 얻지 못하고 첫 실행에 창 띄우기를 알린다."""
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 
+import pytest
 from PySide6.QtCore import QThread
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
+from txt2epub import app as app_module
 from txt2epub import single
+
+only_mac = pytest.mark.skipif(sys.platform != "darwin", reason="맥에서만 생기는 문제")
 
 # 시험이 끝나도 자리를 살려 둔다. 파이썬이 먼저 지우면 Qt 가 늦게 오는 신호를 지운 객체에 보낼 수 있다
 _kept = []
+
+
+@pytest.fixture(autouse=True)
+def _home(monkeypatch):
+    """잠금 파일을 사용자의 홈 폴더에 만들지 않게 한다. 맥의 소켓 경로는 104바이트까지라 짧은 폴더를 쓴다."""
+    if sys.platform != "darwin":
+        yield
+        return
+    home = tempfile.mkdtemp(prefix="t2e-", dir="/tmp")
+    monkeypatch.setenv("HOME", home)
+    yield
+    shutil.rmtree(home, ignore_errors=True)
 
 
 def _app():
@@ -35,12 +54,13 @@ def _first():
     return name, inst, got
 
 
-def _second(name, message=b"open"):
+def _second(name, message=b"open", **env):
     """다른 프로세스에서 두 번째로 실행한다. 자리를 얻으면 1, 못 얻으면 0 을 출력한다."""
     code = ("from PySide6.QtCore import QCoreApplication; from txt2epub import single; "
             "app = QCoreApplication([]); "
             f"print(0 if single.acquire({name!r}, {message!r}) is None else 1)")
-    return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                            env={**os.environ, **env})
 
 
 def _result(app, p):
@@ -87,3 +107,27 @@ def test_강제로_끝난_실행의_잠금은_무시함():
     inst = single.acquire(name)
     assert inst is not None
     _kept.append(inst)
+
+
+@only_mac
+def test_임시_폴더가_달라도_한_번만_실행됨(tmp_path):
+    """터미널이나 다른 프로그램이 TMPDIR 을 바꾼 채 실행해도 같은 잠금을 본다."""
+    app = _app()
+    name, _, got = _first()
+    assert _result(app, _second(name, TMPDIR=str(tmp_path))) == "0"
+    assert _pump(app, lambda: got)
+    assert got == [b"open"]
+
+
+@only_mac
+def test_최소화된_창은_펼친_뒤_다시_앞으로_가져옴(monkeypatch):
+    """맥은 펼치는 중인 창의 활성화 요청을 무시하므로 조금 뒤 다시 요청해야 한다."""
+    app = _app()
+    w = QWidget()
+    w.showMinimized()
+    calls = []
+    monkeypatch.setattr(w, "activateWindow", lambda: calls.append(w.isMinimized()))
+    app_module.bring_to_front(w)
+    assert _pump(app, lambda: len(calls) == 2)
+    assert calls == [False, False]
+    w.close()
