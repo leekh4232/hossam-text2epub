@@ -8,7 +8,7 @@ import subprocess
 import sys
 import urllib.error
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -257,8 +257,9 @@ def ended_pid() -> int:
 
 
 def test_windows_script_waits_replaces_restores_and_relaunches():
-    s = U.windows_script(Path(r"C:\Users\O'Neil\앱\txt2epub.exe"), Path(r"C:\Temp\new.exe"), 4321,
-                         Path(r"C:\cfg\update-error.txt"))
+    # 맥·리눅스에서도 윈도우 경로로 다뤄야 같은 폴더의 새 이름($dest)이 맞게 나온다
+    s = U.windows_script(PureWindowsPath(r"C:\Users\O'Neil\앱\txt2epub.exe"), PureWindowsPath(r"C:\Temp\new.exe"), 4321,
+                         PureWindowsPath(r"C:\cfg\update-error.txt"))
     assert "$exe = 'C:\\Users\\O''Neil\\앱\\txt2epub.exe'" in s  # 작은따옴표는 두 번 써서 넘긴다
     assert "$dest = 'C:\\Users\\O''Neil\\앱\\Hossam Text2Epub.exe'" in s  # 새 이름으로 놓는다
     assert "Get-Process -Id 4321" in s

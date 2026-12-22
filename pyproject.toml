@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "txt2epub"
-version = "0.1.4"
+version = "0.1.5"
 description = "Markdown·TXT 원고를 EPUB 전자책으로 만드는 데스크톱 프로그램 (PySide6, pandoc)"
 readme = "README.md"
 requires-python = ">=3.11"
