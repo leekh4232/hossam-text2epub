@@ -28,7 +28,8 @@ if sys.platform == "darwin":
         bundle_identifier="io.github.leekh4232.txt2epub",
         version=version,
         icon=str(icon),
-        info_plist={"NSHighResolutionCapable": True, "CFBundleDisplayName": "txt2epub",
+        info_plist={"NSHighResolutionCapable": True, "CFBundleName": "Hossam Text2Epub",
+                    "CFBundleDisplayName": "Hossam Text2Epub",
                     "LSApplicationCategoryType": "public.app-category.productivity"},
     )
 else:

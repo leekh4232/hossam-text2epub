@@ -1,17 +1,17 @@
-# txt2epub
+# Hossam Text2Epub
 
 소설 txt 원고의 권·장·회차 제목을 찾아 목차를 만들고, 표지와 글꼴을 담은 EPUB 전자책으로 바꾸는 프로그램입니다. macOS 와 Windows 에서 쓸 수 있습니다. 변환은 내 컴퓨터에서 하고, 원고를 어디에도 올리지 않습니다.
 
 - 소개 페이지: <https://txt2epub.hossam.kr>
-- 내려받기: [최신 릴리스](https://github.com/leekh4232/txt2epub/releases/latest)
+- 내려받기: [최신 릴리스](https://github.com/leekh4232/hossam-text2epub/releases/latest)
 
 본인이 권리를 가졌거나 변환이 허용된 원고에만 사용해 주세요.
 
-![txt2epub 창](docs/assets/screen-main.png)
+![Hossam Text2Epub 창](docs/assets/screen-main.png)
 
 ## AI로 쓰기
 
-Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변환, 완성한 책 점검까지 맡길 수 있습니다. 원고를 읽고 바꾸는 일은 txt2epub 가 하므로, AI 가 소설 본문을 통째로 읽지 않아도 됩니다. 그만큼 AI 사용량이 줄어듭니다.
+Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변환, 완성한 책 점검까지 맡길 수 있습니다. 원고를 읽고 바꾸는 일은 Hossam Text2Epub 가 하므로, AI 가 소설 본문을 통째로 읽지 않아도 됩니다. 그만큼 AI 사용량이 줄어듭니다.
 
 이렇게 부탁하면 됩니다.
 
@@ -21,7 +21,7 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 ### 소통 방식
 
-- AI 가 명령줄(글자로 프로그램을 실행하는 방식)로 txt2epub 를 실행하고, 화면에 나온 짧은 결과와 결과 JSON 파일을 읽습니다.
+- AI 가 명령줄(글자로 프로그램을 실행하는 방식)로 Hossam Text2Epub 를 실행하고, 화면에 나온 짧은 결과와 결과 JSON 파일을 읽습니다.
 - Claude Code 처럼 내 컴퓨터에서 명령을 실행할 수 있는 AI 에이전트면 됩니다. 명령을 실행하지 못하는 웹 채팅에서는 쓸 수 없습니다.
 - MCP(AI 프로그램에 도구를 연결하는 규격)는 지원하지 않습니다. 따로 등록할 것 없이, 프로그램을 설치하고 AI 에게 이 README 주소를 알려 주면 됩니다.
 - 변환할 때 프로그램 창이 잠깐 열렸다가 끝나면 닫힙니다. 원고 정리와 점검은 창 없이 합니다.
@@ -44,13 +44,13 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 ### macOS
 
-- [txt2epub-macos-arm64.zip](https://github.com/leekh4232/txt2epub/releases/latest/download/txt2epub-macos-arm64.zip)
+- [txt2epub-macos-arm64.zip](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-macos-arm64.zip)
 - Apple Silicon(M1 이후) Mac 전용입니다. 인텔 Mac 에서는 실행되지 않습니다.
 - macOS 14.4 이상에서 실행됩니다.
 
 ### Windows
 
-- [txt2epub-windows-x64.exe](https://github.com/leekh4232/txt2epub/releases/latest/download/txt2epub-windows-x64.exe)
+- [txt2epub-windows-x64.exe](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-windows-x64.exe)
 - Windows 10·11 64비트용입니다. 설치 과정 없이 바로 실행하는 파일 하나입니다.
 
 ### pandoc
@@ -61,7 +61,7 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 ## 설치와 첫 실행
 
-txt2epub 는 유료 개발자 인증서로 서명하지 않았습니다. 그래서 처음 열 때 운영체제가 경고를 띄웁니다. 아래 방법으로 한 번만 넘기면 됩니다.
+Hossam Text2Epub 는 유료 개발자 인증서로 서명하지 않았습니다. 그래서 처음 열 때 운영체제가 경고를 띄웁니다. 아래 방법으로 한 번만 넘기면 됩니다.
 
 ### macOS
 
@@ -185,8 +185,8 @@ txt2epub check_epub 책.epub --title "도서명" --author "작가" --toc 4 --cov
 파이썬 3.11 이상이 필요합니다.
 
 ```sh
-git clone https://github.com/leekh4232/txt2epub.git
-cd txt2epub
+git clone https://github.com/leekh4232/hossam-text2epub.git
+cd hossam-text2epub
 python -m venv .venv
 . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
@@ -251,7 +251,7 @@ EPUB 에 담는 글꼴 세 가지를 프로그램에 넣었습니다. 모두 SIL
 
 ### pandoc
 
-EPUB 변환은 [pandoc](https://pandoc.org/)(GPL-2.0-or-later)이 합니다. txt2epub 는 pandoc 을 함께 배포하지 않고, 컴퓨터에 설치된 pandoc 을 별도 프로그램으로 실행합니다. 「자동 설치」는 pandoc 공식 릴리스의 파일을 그대로 받습니다.
+EPUB 변환은 [pandoc](https://pandoc.org/)(GPL-2.0-or-later)이 합니다. Hossam Text2Epub 는 pandoc 을 함께 배포하지 않고, 컴퓨터에 설치된 pandoc 을 별도 프로그램으로 실행합니다. 「자동 설치」는 pandoc 공식 릴리스의 파일을 그대로 받습니다.
 
 ### Qt for Python
 
@@ -259,4 +259,4 @@ EPUB 변환은 [pandoc](https://pandoc.org/)(GPL-2.0-or-later)이 합니다. txt
 
 ### 라이선스
 
-txt2epub 의 소스는 MIT 라이선스를 따릅니다. 자세한 내용은 [LICENSE](LICENSE)에 있습니다. 위에 적은 글꼴과 스타일시트는 각자의 라이선스를 따릅니다.
+Hossam Text2Epub 의 소스는 MIT 라이선스를 따릅니다. 자세한 내용은 [LICENSE](LICENSE)에 있습니다. 위에 적은 글꼴과 스타일시트는 각자의 라이선스를 따릅니다.

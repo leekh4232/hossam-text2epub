@@ -38,7 +38,7 @@ from pathlib import Path
 
 from . import __version__, single, txt2md, update
 
-APP_TITLE = 'EPUB 변환기 (pandoc)'
+APP_TITLE = 'Hossam Text2Epub'
 PANDOC_INSTALL_URL = 'https://pandoc.org/installing.html'
 RES_DIR = Path(__file__).resolve().parent / 'resources'
 PANDOC_DIR = update.CONFIG_DIR / 'bin'   # 자동 설치한 pandoc 위치
@@ -659,7 +659,7 @@ class UpdateDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(10)
-        lay.addWidget(label(f'EPUB 변환기 {release.version} 이 나왔습니다', 'h1'))
+        lay.addWidget(label(f'{APP_TITLE} {release.version} 이 나왔습니다', 'h1'))
         lay.addWidget(label(f'지금 버전 {current}   →   새 버전 {release.version}', 'sub'))
         lay.addWidget(label('릴리스 노트', 'section'))
         lay.addWidget(notes, 1)
@@ -820,7 +820,7 @@ class App(QMainWindow):
         top.addWidget(icon)
         tcol = QVBoxLayout()
         tcol.setSpacing(0)
-        tcol.addWidget(label('EPUB 변환기', 'h1'))
+        tcol.addWidget(label(APP_TITLE, 'h1'))
         tcol.addWidget(label('Markdown·TXT 원고를 내장 글꼴·스타일을 담은 전자책(EPUB)으로 만듭니다', 'sub'))
         top.addLayout(tcol)
         top.addStretch()

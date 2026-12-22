@@ -15,14 +15,14 @@ import pytest
 from txt2epub import __version__
 from txt2epub import update as U
 
-BASE = "https://github.com/leekh4232/txt2epub/releases/download/v0.2.0/"
+BASE = f"https://github.com/{U.REPO}/releases/download/v0.2.0/"
 MAC, WIN = "txt2epub-macos-arm64.zip", "txt2epub-windows-x64.exe"
 
 
 def release_json(tag="v0.2.0", **extra):
     data = {
         "tag_name": tag, "draft": False, "prerelease": False, "body": "## 바뀐 점\n- 자동 업데이트",
-        "html_url": f"https://github.com/leekh4232/txt2epub/releases/tag/{tag}",
+        "html_url": f"https://github.com/{U.REPO}/releases/tag/{tag}",
         "assets": [
             {"name": MAC, "size": 300, "browser_download_url": BASE + MAC, "digest": "sha256:" + "a" * 64},
             {"name": WIN, "size": 400, "browser_download_url": BASE + WIN},

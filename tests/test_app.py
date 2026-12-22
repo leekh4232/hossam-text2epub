@@ -185,7 +185,7 @@ def test_missing_input_is_recorded_as_failure(window, qapp, tmp_path):
 # ------------------------------------------------------------ 업데이트
 
 
-RELEASE = update.Release("9.9.9", "## 바뀐 점\n- 시험", "https://github.com/leekh4232/txt2epub/releases/tag/v9.9.9",
+RELEASE = update.Release("9.9.9", "## 바뀐 점\n- 시험", f"https://github.com/{update.REPO}/releases/tag/v9.9.9",
                          (update.Asset("txt2epub-macos-arm64.zip", "", 1), update.Asset("txt2epub-windows-x64.exe", "", 1)))
 
 

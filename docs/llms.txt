@@ -1,10 +1,10 @@
-# txt2epub
+# Hossam Text2Epub
 
 > 소설 txt 원고의 권·장·회차 제목을 찾아 목차를 만들고, 표지와 글꼴을 담은 EPUB 3 전자책으로 바꾸는 macOS · Windows 데스크톱 프로그램. 변환은 pandoc 으로 내 컴퓨터에서 한다. 무료, MIT 라이선스. (A desktop app for macOS and Windows that turns a plain-text novel manuscript into an EPUB 3 e-book with a table of contents, cover and embedded fonts, using pandoc locally.)
 
 - AI 연결: MCP 는 없다. 내 컴퓨터에서 명령을 실행할 수 있는 AI 에이전트(Claude Code 등)가 명령줄로 원고 정리(`txt2md`, `merge_txt`), 변환(`--input … --auto --close-on-done --result-json`), 점검(`check_epub`)을 실행하고 출력과 결과 JSON 을 읽는다. 변환할 때는 창이 잠깐 열린다. 원고 본문을 AI 가 통째로 읽지 않아도 된다
 - 예상 토큰 감소율(Claude Code 추정치, 실제로 측정한 값이 아님. 작업과 모델, 대화 길이에 따라 달라진다): txt 소설에서 권·장 제목을 찾아 목차와 표지가 있는 EPUB 만들기 70~90%, 이미 제목이 정리된 md 를 EPUB 으로 변환하기 20~50%, 맞춤법이나 문장 다듬기는 앱에 없는 기능이라 거의 줄지 않음. 기준은 그 작업을 하며 AI 가 새로 읽고 쓰는 토큰이고, 요금이나 구독 한도가 같은 비율로 준다는 뜻은 아니다
-- 저장소: `leekh4232/txt2epub` · 개발자 이광호 · MIT
+- 저장소: `leekh4232/hossam-text2epub` · 개발자 이광호 · MIT
 - 내려받기: 최신 릴리스의 `txt2epub-macos-arm64.zip`(Apple Silicon, macOS 14.4 이상) · `txt2epub-windows-x64.exe`(Windows 10·11 64비트)
 - 실행 파일: macOS `/Applications/txt2epub.app/Contents/MacOS/txt2epub`, Windows 는 받은 exe, 소스는 `python -m txt2epub`
 - 변환: `txt2epub --input 책.md --cover cover.png --auto --close-on-done --result-json 결과.json`. 원고는 md 또는 txt. `--output` 을 주지 않으면 원고 옆에 `도서명ㅣ작가명.epub` 으로 저장한다. `--cover ""` 는 표지 없이, `--meta KEY=VALUE`(title·author·publisher·date·lang·description·rights·identifier)는 여러 번 쓸 수 있다. 성공하면 종료 코드 0 이고 결과 JSON 의 `status` 가 `done` 이다(`output` · `size_mb` · `toc_items` · `fonts` · `warnings`). 실패하면 종료 코드 1, `status` 는 `fail`, 이유는 `message`. 변환기 창이 이미 열려 있으면 변환하지 않고 종료 코드 1, `status` 는 `busy`
@@ -17,10 +17,10 @@
 
 ## Docs
 
-- [README (전체 설명)](https://raw.githubusercontent.com/leekh4232/txt2epub/main/README.md): AI로 쓰기, 설치, 사용 방법, 명령줄 인자, 자동 업데이트, 빌드와 배포, 출처와 라이선스
+- [README (전체 설명)](https://raw.githubusercontent.com/leekh4232/hossam-text2epub/main/README.md): AI로 쓰기, 설치, 사용 방법, 명령줄 인자, 자동 업데이트, 빌드와 배포, 출처와 라이선스
 - [소개 페이지](https://txt2epub.hossam.kr/): AI로 쓰기, 기능 요약, 화면, 내려받기
 
 ## Optional
 
-- [GitHub 저장소](https://github.com/leekh4232/txt2epub)
-- [릴리스](https://github.com/leekh4232/txt2epub/releases)
+- [GitHub 저장소](https://github.com/leekh4232/hossam-text2epub)
+- [릴리스](https://github.com/leekh4232/hossam-text2epub/releases)
