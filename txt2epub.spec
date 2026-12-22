@@ -1,4 +1,4 @@
-# PyInstaller 빌드 설정. 맥은 txt2epub.app, 윈도우는 txt2epub.exe 한 파일을 만든다.
+# PyInstaller 빌드 설정. 맥은 「Hossam Text2Epub.app」, 윈도우는 「Hossam Text2Epub.exe」 한 파일을 만든다.
 #   pyinstaller --noconfirm txt2epub.spec
 import os
 import re
@@ -18,13 +18,15 @@ subprocess.run([sys.executable, "-m", "txt2epub", "--make-icon", str(icon)], che
 a = Analysis(["run.py"], pathex=["."], excludes=["tkinter", "pytest"],
              datas=[("txt2epub/resources", "txt2epub/resources")])
 pyz = PYZ(a.pure)
+# 실행 파일 이름. 워크플로가 v0.1.3 까지의 판이 자동 업데이트로 받을 옛 이름(txt2epub) 앱을 따로 빌드할 때 바꾼다
+name = os.environ.get("TXT2EPUB_EXE_NAME", "Hossam Text2Epub")
 
 if sys.platform == "darwin":
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="txt2epub", console=False)
-    coll = COLLECT(exe, a.binaries, a.datas, name="txt2epub")
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=name, console=False)
+    coll = COLLECT(exe, a.binaries, a.datas, name=name)
     app = BUNDLE(
         coll,
-        name="txt2epub.app",
+        name=f"{name}.app",
         bundle_identifier="io.github.leekh4232.txt2epub",
         version=version,
         icon=str(icon),
@@ -33,4 +35,4 @@ if sys.platform == "darwin":
                     "LSApplicationCategoryType": "public.app-category.productivity"},
     )
 else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="txt2epub", console=False, icon=str(icon))
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=name, console=False, icon=str(icon))

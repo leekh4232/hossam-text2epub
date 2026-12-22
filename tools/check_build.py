@@ -1,7 +1,7 @@
 """빌드한 프로그램(dist/)을 실제로 실행해 점검한다.
 
 사용법: python tools/check_build.py [실행 파일]
-  실행 파일을 주지 않으면 dist/ 에서 찾는다 (맥: dist/txt2epub.app, 윈도우: dist/txt2epub.exe).
+  실행 파일을 주지 않으면 dist/ 에서 찾는다 (맥: dist/Hossam Text2Epub.app, 윈도우: dist/Hossam Text2Epub.exe).
 
 점검하는 것
 - --selftest: 창 만들기, 내장 리소스, (pandoc 이 있으면) 실제 변환, GitHub 릴리스 조회
@@ -20,9 +20,10 @@ MANUSCRIPT = "1권\n\n1장 첫 만남(1)\n\n비가 그친 아침이었다.\n\n1�
 
 
 def find_app():
+    name = "Hossam Text2Epub"  # txt2epub.spec 의 실행 파일 이름
     if sys.platform == "darwin":
-        return ROOT / "dist" / "txt2epub.app" / "Contents" / "MacOS" / "txt2epub"
-    return ROOT / "dist" / ("txt2epub.exe" if sys.platform == "win32" else "txt2epub")
+        return ROOT / "dist" / f"{name}.app" / "Contents" / "MacOS" / name
+    return ROOT / "dist" / (f"{name}.exe" if sys.platform == "win32" else name)
 
 
 def main():

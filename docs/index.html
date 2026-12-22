@@ -245,8 +245,8 @@
         <p class="lead">소설 txt 원고의 권·장·회차 제목을 찾아 목차를 만들고, 표지와 글꼴을 담은 EPUB 파일로 바꿉니다. 변환은 내 컴퓨터에서 하고, 원고를 어디에도 올리지 않습니다.</p>
         <p class="ai-line">Claude Code 같은 AI 에이전트에 말로 부탁해 변환을 맡길 수도 있습니다. <a href="#ai">AI로 쓰기</a></p>
         <div class="buttons">
-          <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-macos-arm64.zip">macOS용 내려받기<small>Apple Silicon · zip</small></a>
-          <a class="btn line" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-windows-x64.exe">Windows용 내려받기<small>64비트 · exe</small></a>
+          <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-macos-arm64.zip">macOS용 내려받기<small>Apple Silicon · zip</small></a>
+          <a class="btn line" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-windows-x64.exe">Windows용 내려받기<small>64비트 · exe</small></a>
         </div>
         <p class="meta"><span data-version>최신 버전</span> · MIT 라이선스 · <a href="https://github.com/leekh4232/hossam-text2epub/releases">이전 버전과 변경 내용</a></p>
       </div>
@@ -385,21 +385,21 @@
       <div class="cards">
         <div class="card">
           <h3>macOS</h3>
-          <p class="file">txt2epub-macos-arm64.zip</p>
+          <p class="file">Hossam-Text2Epub-macos-arm64.zip</p>
           <ul>
             <li>Apple Silicon(M1 이후) Mac 전용입니다. 인텔 Mac 에서는 실행되지 않습니다.</li>
             <li>macOS 14.4 이상에서 실행됩니다.</li>
           </ul>
-          <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-macos-arm64.zip">macOS용 내려받기</a>
+          <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-macos-arm64.zip">macOS용 내려받기</a>
         </div>
         <div class="card">
           <h3>Windows</h3>
-          <p class="file">txt2epub-windows-x64.exe</p>
+          <p class="file">Hossam-Text2Epub-windows-x64.exe</p>
           <ul>
             <li>Windows 10·11 64비트용입니다.</li>
             <li>설치 과정 없이 바로 실행하는 파일 하나입니다.</li>
           </ul>
-          <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-windows-x64.exe">Windows용 내려받기</a>
+          <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-windows-x64.exe">Windows용 내려받기</a>
         </div>
       </div>
       <p class="note">변환에는 <a href="https://pandoc.org/">pandoc</a> 이 필요합니다. 컴퓨터에 없으면 프로그램이 알려 주고, 「자동 설치」를 누르면 pandoc 공식 배포판을 받아 둡니다. 관리자 권한은 필요 없습니다.</p>
@@ -416,18 +416,18 @@
         <div class="card">
           <h3>macOS</h3>
           <ol>
-            <li>받은 <code>txt2epub-macos-arm64.zip</code> 을 더블클릭해 풉니다.</li>
-            <li><code>txt2epub.app</code> 을 「응용 프로그램」 폴더로 옮깁니다. 이 폴더에 두어야 자동 업데이트가 됩니다.</li>
+            <li>받은 <code>Hossam-Text2Epub-macos-arm64.zip</code> 을 더블클릭해 풉니다.</li>
+            <li><code>Hossam Text2Epub.app</code> 을 「응용 프로그램」 폴더로 옮깁니다. 이 폴더에 두어야 자동 업데이트가 됩니다.</li>
             <li>앱을 엽니다. 열 수 없다는 경고가 뜨면 「완료」를 눌러 닫습니다.</li>
             <li>「시스템 설정 → 개인정보 보호 및 보안」을 열고 아래쪽의 「그래도 열기」를 누릅니다. 다음부터는 그냥 열립니다.</li>
           </ol>
           <p style="margin:14px 0 0;color:var(--ink-2)">터미널이 편하면 3·4번 대신 아래 명령을 한 번 실행해도 됩니다.</p>
-          <pre>xattr -dr com.apple.quarantine /Applications/txt2epub.app</pre>
+          <pre>xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"</pre>
         </div>
         <div class="card">
           <h3>Windows</h3>
           <ol>
-            <li>받은 <code>txt2epub-windows-x64.exe</code> 를 원하는 폴더에 둡니다.</li>
+            <li>받은 <code>Hossam-Text2Epub-windows-x64.exe</code> 를 원하는 폴더에 두고 이름을 <code>Hossam Text2Epub.exe</code> 로 바꿉니다. 바꾸지 않아도 첫 자동 업데이트 때 이 이름으로 바뀝니다.</li>
             <li>파일을 실행합니다. 「Windows의 PC 보호」 창이 뜨면 「추가 정보」를 누릅니다.</li>
             <li>「실행」을 누릅니다. 다음부터는 그냥 열립니다.</li>
           </ol>

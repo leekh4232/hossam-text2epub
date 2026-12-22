@@ -16,7 +16,7 @@ from txt2epub import __version__
 from txt2epub import update as U
 
 BASE = f"https://github.com/{U.REPO}/releases/download/v0.2.0/"
-MAC, WIN = "txt2epub-macos-arm64.zip", "txt2epub-windows-x64.exe"
+MAC, WIN = U.ASSET_NAMES["darwin"], U.ASSET_NAMES["win32"]
 
 
 def release_json(tag="v0.2.0", **extra):
@@ -105,10 +105,11 @@ def test_pick_asset_per_os():
 def test_asset_and_app_names_match_the_build():
     root = Path(__file__).parent.parent
     workflow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
-    for name in U.ASSET_NAMES.values():
+    # v0.1.3 까지의 판이 찾는 옛 이름 첨부도 함께 올린다
+    for name in (*U.ASSET_NAMES.values(), "txt2epub-macos-arm64.zip", "txt2epub-windows-x64.exe"):
         assert name in workflow
     spec = (root / "txt2epub.spec").read_text(encoding="utf-8")
-    assert f'name="{U._APP_NAME}"' in spec and U._MAC_BINARY.endswith("/txt2epub")
+    assert f'"TXT2EPUB_EXE_NAME", "{U.APP_NAME}"' in spec and 'name=f"{name}.app"' in spec
 
 
 def test_fetch_latest_no_release_and_network_errors():
@@ -163,7 +164,7 @@ class FakeResponse(io.BytesIO):
 def app_zip() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("txt2epub.app/Contents/MacOS/txt2epub", "#!/bin/sh\n")
+        z.writestr("Hossam Text2Epub.app/Contents/MacOS/Hossam Text2Epub", "#!/bin/sh\n")
     return buf.getvalue()
 
 
@@ -233,6 +234,12 @@ def test_install_target_needs_write_permission(tmp_path, monkeypatch):
     assert U.install_target(str(tmp_path / "txt2epub.exe"), frozen=True, platform="win32") is None
 
 
+def test_installed_path_uses_the_app_name_in_the_same_folder():
+    assert U.installed_path(Path("/Apps/txt2epub.app"), "darwin") == Path("/Apps/Hossam Text2Epub.app")
+    assert U.installed_path(Path("/Apps/Hossam Text2Epub.app"), "darwin") == Path("/Apps/Hossam Text2Epub.app")
+    assert U.installed_path(Path("C:/a/txt2epub-windows-x64.exe"), "win32") == Path("C:/a/Hossam Text2Epub.exe")
+
+
 def test_take_error_reads_once():
     assert U.take_error() == ""
     U.error_file().parent.mkdir(parents=True, exist_ok=True)
@@ -253,11 +260,12 @@ def test_windows_script_waits_replaces_restores_and_relaunches():
     s = U.windows_script(Path(r"C:\Users\O'Neil\앱\txt2epub.exe"), Path(r"C:\Temp\new.exe"), 4321,
                          Path(r"C:\cfg\update-error.txt"))
     assert "$exe = 'C:\\Users\\O''Neil\\앱\\txt2epub.exe'" in s  # 작은따옴표는 두 번 써서 넘긴다
+    assert "$dest = 'C:\\Users\\O''Neil\\앱\\Hossam Text2Epub.exe'" in s  # 새 이름으로 놓는다
     assert "Get-Process -Id 4321" in s
     order = [s.index(x) for x in ("Get-Process -Id", "Move-Item -LiteralPath $exe -Destination $old",
-                                  "Move-Item -LiteralPath $new -Destination $exe",
+                                  "Move-Item -LiteralPath $new -Destination $dest",
                                   "Move-Item -LiteralPath $old -Destination $exe", "Set-Content -LiteralPath $err",
-                                  "Start-Process -FilePath $exe")]
+                                  "Start-Process -FilePath $run")]
     assert order == sorted(order)
     assert "Start-Process" not in U.windows_script(Path("a.exe"), Path("b.exe"), 1, Path("e"), relaunch=False)
 
@@ -282,6 +290,7 @@ win_only = pytest.mark.skipif(sys.platform != "win32", reason="PowerShell 로 �
 @win_only
 def test_windows_script_replaces_exe(tmp_path):
     # 경로에 공백·따옴표·한글이 있어도 된다
+    # 옛 이름(txt2epub.exe)은 새 이름으로 바뀐다
     installed = tmp_path / "내 앱's 폴더" / "txt2epub.exe"
     installed.parent.mkdir()
     installed.write_bytes(b"MZ old")
@@ -291,14 +300,14 @@ def test_windows_script_replaces_exe(tmp_path):
     new.write_bytes(b"MZ new")
     p = U.start_install(installed, new, pid=ended_pid(), platform="win32", relaunch=False)
     assert p.wait(timeout=120) == 0
-    assert installed.read_bytes() == b"MZ new"
-    assert not Path(f"{installed}.old").exists() and not new.exists()
+    assert U.installed_path(installed, "win32").read_bytes() == b"MZ new"
+    assert not installed.exists() and not Path(f"{installed}.old").exists() and not new.exists()
     assert U.take_error() == ""
 
 
 @win_only
 def test_windows_script_waits_for_the_app_to_exit(tmp_path):
-    installed = tmp_path / "txt2epub.exe"
+    installed = tmp_path / "Hossam Text2Epub.exe"
     installed.write_bytes(b"MZ old")
     new = tmp_path / "work" / WIN
     new.parent.mkdir()
@@ -329,10 +338,10 @@ def test_windows_script_restores_old_exe_when_new_one_is_missing(tmp_path):
     assert "되돌렸습니다" in U.take_error()
 
 
-def fake_app(folder: Path, text: str) -> Path:
-    """version.txt 로 어느 쪽인지 알아볼 수 있는 가짜 txt2epub.app."""
-    app = folder / "txt2epub.app"
-    binary = app / "Contents" / "MacOS" / "txt2epub"
+def fake_app(folder: Path, text: str, name: str = U.APP_NAME) -> Path:
+    """version.txt 로 어느 쪽인지 알아볼 수 있는 가짜 앱."""
+    app = folder / f"{name}.app"
+    binary = app / "Contents" / "MacOS" / name
     binary.parent.mkdir(parents=True)
     binary.write_text("#!/bin/sh\n")
     binary.chmod(0o755)
@@ -351,15 +360,17 @@ mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="맥의 ditto 로
 @mac_only
 def test_mac_script_replaces_app(tmp_path):
     # 경로에 공백·따옴표·한글이 있어도 된다
-    installed = fake_app(tmp_path / "내 앱's 폴더", "old")
+    # 옛 이름(txt2epub.app)은 새 이름으로 바뀐다
+    installed = fake_app(tmp_path / "내 앱's 폴더", "old", name="txt2epub")
     work = tmp_path / "work"
     work.mkdir()
     archive = zipped(fake_app(tmp_path / "build", "new"), work / MAC)
     p = U.start_install(installed, archive, pid=ended_pid(), platform="darwin", relaunch=False)
     assert p.wait(timeout=60) == 0, (work / "update.log").read_text()
-    assert (installed / "version.txt").read_text() == "new"
-    assert os.access(installed / "Contents" / "MacOS" / "txt2epub", os.X_OK)
-    assert not Path(f"{installed}.old").exists() and not archive.exists()
+    dest = U.installed_path(installed, "darwin")
+    assert (dest / "version.txt").read_text() == "new"
+    assert os.access(dest / "Contents" / "MacOS" / U.APP_NAME, os.X_OK)
+    assert not installed.exists() and not Path(f"{installed}.old").exists() and not archive.exists()
     assert U.take_error() == ""
 
 
@@ -402,7 +413,7 @@ def test_mac_script_restores_old_app_when_new_one_cannot_be_placed(tmp_path):
     archive = zipped(fake_app(tmp_path / "build", "new"), work / "a.zip")
     script = U.mac_script(installed, archive, ended_pid(), work, U.error_file(), relaunch=False)
     # 새 앱을 놓는 단계만 실패하게 만든다
-    broken, n = re.subn(r'if ! mv "\$NEW" "\$APP"; then', 'if ! false; then', script)
+    broken, n = re.subn(r'if ! mv "\$NEW" "\$DEST"; then', 'if ! false; then', script)
     assert n == 1
     path = work / "update.sh"
     path.write_text(broken, encoding="utf-8")

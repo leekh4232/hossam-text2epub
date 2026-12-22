@@ -186,7 +186,7 @@ def test_missing_input_is_recorded_as_failure(window, qapp, tmp_path):
 
 
 RELEASE = update.Release("9.9.9", "## 바뀐 점\n- 시험", f"https://github.com/{update.REPO}/releases/tag/v9.9.9",
-                         (update.Asset("txt2epub-macos-arm64.zip", "", 1), update.Asset("txt2epub-windows-x64.exe", "", 1)))
+                         tuple(update.Asset(name, "", 1) for name in update.ASSET_NAMES.values()))
 
 
 def test_update_check_runs_on_plain_start_only(window, qapp, monkeypatch, tmp_path):

@@ -44,13 +44,13 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 ### macOS
 
-- [txt2epub-macos-arm64.zip](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-macos-arm64.zip)
+- [Hossam-Text2Epub-macos-arm64.zip](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-macos-arm64.zip)
 - Apple Silicon(M1 이후) Mac 전용입니다. 인텔 Mac 에서는 실행되지 않습니다.
 - macOS 14.4 이상에서 실행됩니다.
 
 ### Windows
 
-- [txt2epub-windows-x64.exe](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/txt2epub-windows-x64.exe)
+- [Hossam-Text2Epub-windows-x64.exe](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-windows-x64.exe)
 - Windows 10·11 64비트용입니다. 설치 과정 없이 바로 실행하는 파일 하나입니다.
 
 ### pandoc
@@ -65,20 +65,20 @@ Hossam Text2Epub 는 유료 개발자 인증서로 서명하지 않았습니다.
 
 ### macOS
 
-1. 받은 `txt2epub-macos-arm64.zip` 을 더블클릭해 풉니다.
-2. `txt2epub.app` 을 「응용 프로그램」 폴더로 옮깁니다. 이 폴더에 두어야 자동 업데이트가 됩니다.
+1. 받은 `Hossam-Text2Epub-macos-arm64.zip` 을 더블클릭해 풉니다.
+2. `Hossam Text2Epub.app` 을 「응용 프로그램」 폴더로 옮깁니다. 이 폴더에 두어야 자동 업데이트가 됩니다.
 3. 앱을 엽니다. 열 수 없다는 경고가 뜨면 「완료」를 눌러 닫습니다.
 4. 「시스템 설정 → 개인정보 보호 및 보안」을 열고 아래쪽의 「그래도 열기」를 누릅니다. 다음부터는 그냥 열립니다.
 
 터미널이 편하면 3·4번 대신 아래 명령을 한 번 실행해도 됩니다.
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/txt2epub.app
+xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
 ```
 
 ### Windows
 
-1. 받은 `txt2epub-windows-x64.exe` 를 원하는 폴더에 둡니다.
+1. 받은 `Hossam-Text2Epub-windows-x64.exe` 를 원하는 폴더에 두고 이름을 `Hossam Text2Epub.exe` 로 바꿉니다. 바꾸지 않아도 첫 자동 업데이트 때 이 이름으로 바뀝니다.
 2. 파일을 실행합니다. 「Windows의 PC 보호」 창이 뜨면 「추가 정보」를 누릅니다.
 3. 「실행」을 누릅니다. 다음부터는 그냥 열립니다.
 
@@ -117,8 +117,8 @@ txt 원고에서 아래와 같은 제목 줄을 찾아 권·장·회차 제목�
 
 스크립트나 AI 에이전트는 아래 명령으로 프로그램을 실행합니다. 실행 파일의 위치는 아래와 같습니다.
 
-- macOS: `/Applications/txt2epub.app/Contents/MacOS/txt2epub`
-- Windows: 받은 `txt2epub-windows-x64.exe`
+- macOS: `/Applications/Hossam Text2Epub.app/Contents/MacOS/Hossam Text2Epub`
+- Windows: 내려받아 둔 `Hossam Text2Epub.exe`
 - 소스: `python -m txt2epub`
 
 ### 변환기
@@ -159,7 +159,7 @@ txt2epub --input 책.md --cover cover.png --auto --close-on-done --result-json �
 Windows 실행 파일은 창 프로그램이라 콘솔에 바로 출력하지 않습니다. 출력은 파일이나 파이프로 받습니다.
 
 ```bat
-txt2epub-windows-x64.exe --check > check.txt
+"Hossam Text2Epub.exe" --check > check.txt
 ```
 
 ### 원고 도구
@@ -222,11 +222,11 @@ pyinstaller --noconfirm txt2epub.spec
 python tools/check_build.py
 ```
 
-- macOS 에서는 `dist/txt2epub.app`, Windows 에서는 `dist/txt2epub.exe` 가 만들어집니다. 각 OS 의 실행 파일은 그 OS 에서만 만들 수 있습니다.
+- macOS 에서는 `dist/Hossam Text2Epub.app`, Windows 에서는 `dist/Hossam Text2Epub.exe` 가 만들어집니다. 각 OS 의 실행 파일은 그 OS 에서만 만들 수 있습니다.
 - `tools/check_build.py` 는 빌드한 프로그램을 실제로 실행해 자체 점검, 명령줄 변환, 원고 도구를 확인합니다.
 - 경로에 대괄호(`[`, `]`)가 들어 있는 폴더에서 빌드하면 실행할 때 `No module named '_pyi_rth_utils'` 오류가 납니다. 대괄호가 없는 경로로 복사해 빌드하세요.
 - `v` 로 시작하는 태그를 push 하면 GitHub Actions 의 `build` 워크플로가 두 OS 에서 테스트·빌드·점검을 한 뒤 결과를 릴리스에 첨부합니다. Actions 화면에서 수동으로 실행하면 빌드만 확인합니다.
-- 자동 업데이트는 릴리스의 태그(`vX.Y.Z`)를 `txt2epub/__init__.py` 의 `__version__` 과 비교하고, 첨부 파일을 `txt2epub-macos-arm64.zip`, `txt2epub-windows-x64.exe` 라는 이름으로 찾습니다. 릴리스를 낼 때는 `__version__` 과 `pyproject.toml` 의 버전을 태그와 같게 올리고, 첨부 파일 이름은 바꾸지 않습니다. 태그와 버전이 다르면 워크플로가 실패합니다.
+- 자동 업데이트는 릴리스의 태그(`vX.Y.Z`)를 `txt2epub/__init__.py` 의 `__version__` 과 비교하고, 첨부 파일을 `Hossam-Text2Epub-macos-arm64.zip`, `Hossam-Text2Epub-windows-x64.exe` 라는 이름으로 찾습니다. 받은 앱은 원래 있던 폴더에 `Hossam Text2Epub.app` · `Hossam Text2Epub.exe` 라는 이름으로 놓습니다. v0.1.3 까지의 판은 옛 이름 `txt2epub-macos-arm64.zip`, `txt2epub-windows-x64.exe` 만 찾으므로 워크플로가 같은 판을 옛 이름(맥은 `txt2epub.app` 으로 따로 빌드)으로도 첨부합니다. 릴리스를 낼 때는 `__version__` 과 `pyproject.toml` 의 버전을 태그와 같게 올리고, 첨부 파일 이름은 바꾸지 않습니다. 태그와 버전이 다르면 워크플로가 실패합니다.
 
 ```sh
 git tag v0.1.0

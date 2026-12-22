@@ -28,10 +28,13 @@ REPO = "leekh4232/hossam-text2epub"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE_URL = f"https://github.com/{REPO}/releases/latest"
 _DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
-# .github/workflows/build.yml 이 릴리스에 붙이는 파일 이름과 같아야 한다
-ASSET_NAMES = {"darwin": "txt2epub-macos-arm64.zip", "win32": "txt2epub-windows-x64.exe"}
-_APP_NAME = "txt2epub.app"  # zip 안의 앱 이름
-_MAC_BINARY = "Contents/MacOS/txt2epub"
+# .github/workflows/build.yml 이 릴리스에 붙이는 파일 이름과 같아야 한다.
+# 그 워크플로는 v0.1.3 까지의 옛 이름(txt2epub-macos-arm64.zip 등) 첨부도 함께 올린다. 옛 판은 그 이름만 찾기 때문이다.
+ASSET_NAMES = {"darwin": "Hossam-Text2Epub-macos-arm64.zip", "win32": "Hossam-Text2Epub-windows-x64.exe"}
+APP_NAME = "Hossam Text2Epub"
+_MAC_APP = f"{APP_NAME}.app"  # zip 안의 앱 이름
+_MAC_BINARY = f"Contents/MacOS/{APP_NAME}"
+_WIN_EXE = f"{APP_NAME}.exe"
 CONFIG_DIR = Path.home() / ".config" / "txt2epub"  # 자동 설치한 pandoc 과 업데이트 오류 기록을 두는 곳
 
 
@@ -166,7 +169,7 @@ def verify(path: Path, asset: Asset) -> None:
         ok = zipfile.is_zipfile(path)
         if ok:
             with zipfile.ZipFile(path) as z:
-                ok = f"{_APP_NAME}/{_MAC_BINARY}" in z.namelist()
+                ok = f"{_MAC_APP}/{_MAC_BINARY}" in z.namelist()
         if not ok:
             raise UpdateError("받은 파일이 Hossam Text2Epub 앱을 담은 zip 이 아닙니다.")
     elif asset.name.endswith(".exe"):
@@ -233,6 +236,11 @@ def install_target(executable: str | None = None, frozen: bool | None = None,
     return target if os.access(target.parent, os.W_OK) else None
 
 
+def installed_path(target: Path, platform: str | None = None) -> Path:
+    """업데이트한 앱을 놓을 자리. target 과 같은 폴더에 정해진 이름으로 놓는다(옛 이름이면 새 이름으로 바뀐다)."""
+    return target.with_name(_WIN_EXE if (platform or sys.platform) == "win32" else _MAC_APP)
+
+
 def error_file() -> Path:
     return CONFIG_DIR / "update-error.txt"
 
@@ -257,18 +265,23 @@ def _ps(value) -> str:
 
 
 def mac_script(app: Path, archive: Path, pid: int, work: Path, error: Path, relaunch: bool = True) -> str:
-    """맥용 보조 스크립트(sh). 앱이 끝나기를 기다렸다가 zip 을 풀어 .app 을 바꾸고 다시 연다."""
+    """맥용 보조 스크립트(sh). 앱이 끝나기를 기다렸다가 zip 을 풀어 .app 을 바꾸고 다시 연다.
+
+    새 앱은 같은 폴더의 정해진 이름(DEST)에 놓으므로, 옛 이름(txt2epub.app)의 앱은 새 이름으로 바뀐다.
+    """
     return f"""#!/bin/sh
 APP={_sh(app)}
+DEST={_sh(installed_path(app, "darwin"))}
 ZIP={_sh(archive)}
 WORK={_sh(work)}
 ERR={_sh(error)}
 PID={int(pid)}
-NEW="$WORK/new/{_APP_NAME}"
+NEW="$WORK/new/{_MAC_APP}"
 OLD="$APP.old"
+RUN="$APP"
 
 finish() {{
-    {'open "$APP"' if relaunch else ':'}
+    {'open "$RUN"' if relaunch else ':'}
     exit "$1"
 }}
 fail() {{
@@ -291,22 +304,30 @@ rm -rf "$WORK/new"
 
 rm -rf "$OLD"
 mv "$APP" "$OLD" || fail "지금 앱을 옮기지 못했습니다. 앱이 있는 폴더에 쓸 권한이 있는지 확인하세요."
-if ! mv "$NEW" "$APP"; then
-    rm -rf "$APP"
+# 옛 이름에서 바꾸는 중에 새 이름의 다른 사본이 있으면 그 자리를 비운다
+rm -rf "$DEST"
+if ! mv "$NEW" "$DEST"; then
+    rm -rf "$DEST"
     mv "$OLD" "$APP"
     fail "새 앱을 제자리에 놓지 못해 원래 앱으로 되돌렸습니다."
 fi
+RUN="$DEST"
 rm -rf "$OLD" "$WORK/new" "$ZIP"
 finish 0
 """
 
 
 def windows_script(exe: Path, new: Path, pid: int, error: Path, relaunch: bool = True) -> str:
-    """윈도우용 보조 스크립트(PowerShell). 프로그램이 끝나기를 기다렸다가 exe 를 바꾸고 다시 실행한다."""
+    """윈도우용 보조 스크립트(PowerShell). 프로그램이 끝나기를 기다렸다가 exe 를 바꾸고 다시 실행한다.
+
+    새 exe 는 같은 폴더의 정해진 이름($dest)에 놓으므로, 옛 이름의 exe 는 새 이름으로 바뀐다.
+    """
     return f"""$exe = {_ps(exe)}
+$dest = {_ps(installed_path(exe, "win32"))}
 $new = {_ps(new)}
 $err = {_ps(error)}
 $old = "$exe.old"
+$run = $exe
 try {{
     for ($i = 0; $i -lt 120 -and (Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue); $i++) {{
         Start-Sleep -Milliseconds 500
@@ -324,17 +345,19 @@ try {{
     }}
     if (-not $moved) {{ throw '프로그램이 끝나지 않아 실행 파일을 바꾸지 못했습니다.' }}
     try {{
-        Move-Item -LiteralPath $new -Destination $exe -ErrorAction Stop
+        # 옛 이름에서 바꾸는 중에 새 이름의 다른 사본이 있으면 덮어쓴다
+        Move-Item -LiteralPath $new -Destination $dest -Force -ErrorAction Stop
     }} catch {{
         Move-Item -LiteralPath $old -Destination $exe -Force
         throw '새 실행 파일을 제자리에 놓지 못해 원래 파일로 되돌렸습니다.'
     }}
+    $run = $dest
     Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
 }} catch {{
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $err) | Out-Null
     Set-Content -LiteralPath $err -Value $_.Exception.Message -Encoding UTF8
 }}
-{'Start-Process -FilePath $exe' if relaunch else ''}
+{'Start-Process -FilePath $run' if relaunch else ''}
 """
 
 

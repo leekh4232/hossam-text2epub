@@ -2,7 +2,10 @@ name: build
 
 # 태그(v*)를 push 하면 두 OS 빌드를 만들어 릴리스에 붙인다.
 # 태그 없이 빌드만 확인하려면 Actions 화면에서 수동 실행(workflow_dispatch)한다.
-# 프로그램의 자동 업데이트는 이 릴리스의 txt2epub-macos-arm64.zip · txt2epub-windows-x64.exe 를 받는다.
+# 프로그램의 자동 업데이트는 이 릴리스의 Hossam-Text2Epub-macos-arm64.zip · Hossam-Text2Epub-windows-x64.exe 를 받는다.
+# v0.1.3 까지의 판은 옛 이름 txt2epub-macos-arm64.zip · txt2epub-windows-x64.exe 만 찾고, zip 안에서
+# txt2epub.app/Contents/MacOS/txt2epub 를 찾으므로 같은 판을 옛 이름으로도 올린다.
+# 그 판이 다음에 업데이트할 때 새 이름으로 바뀐다(txt2epub/update.py 의 installed_path).
 on:
   push:
     tags: ["v*"]
@@ -48,16 +51,23 @@ jobs:
         run: pyinstaller --noconfirm txt2epub.spec
       - name: 빌드한 프로그램 점검
         run: python tools/check_build.py
-      - name: 맥 앱 압축
+      - name: 맥 앱 압축 (옛 판용 txt2epub.app 도 따로 빌드)
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent dist/txt2epub.app txt2epub-macos-arm64.zip
-      - name: 윈도우 실행 파일 이름 정리
+        run: |
+          ditto -c -k --keepParent "dist/Hossam Text2Epub.app" Hossam-Text2Epub-macos-arm64.zip
+          TXT2EPUB_EXE_NAME=txt2epub pyinstaller --noconfirm --workpath build-legacy --distpath dist-legacy txt2epub.spec
+          ditto -c -k --keepParent dist-legacy/txt2epub.app txt2epub-macos-arm64.zip
+      - name: 윈도우 실행 파일 이름 정리 (옛 판용 이름도)
         if: runner.os == 'Windows'
-        run: Copy-Item dist/txt2epub.exe txt2epub-windows-x64.exe
+        run: |
+          Copy-Item "dist/Hossam Text2Epub.exe" Hossam-Text2Epub-windows-x64.exe
+          Copy-Item "dist/Hossam Text2Epub.exe" txt2epub-windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: txt2epub-${{ runner.os }}
           path: |
+            Hossam-Text2Epub-macos-arm64.zip
+            Hossam-Text2Epub-windows-x64.exe
             txt2epub-macos-arm64.zip
             txt2epub-windows-x64.exe
           if-no-files-found: error
