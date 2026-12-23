@@ -786,6 +786,7 @@ class App(QMainWindow):
         self.fonts = []   # [{'name':..., 'path': Path, 'builtin': bool}]
         self.installing = False
         self.update_checking = False
+        self.feedback = None   # 「불편한 점 보내기」 창. 처음 열 때 만든다
 
         self.build_ui()
         self.reset_fonts()
@@ -826,6 +827,8 @@ class App(QMainWindow):
         top.addStretch()
         self.chip = label('pandoc 확인 중…', 'chip')
         top.addWidget(self.chip)
+        top.addWidget(button('불편한 점 보내기', 'ghost', '불편한 점이나 바라는 점을 적어 이 앱의 GitHub 이슈로 등록',
+                             self.open_feedback))
         menu_btn = button('도구', 'ghost')
         menu_btn.setMenu(self.build_menu())
         top.addWidget(menu_btn)
@@ -1189,6 +1192,13 @@ class App(QMainWindow):
         error = update.take_error()
         if error:
             self.warn_box('업데이트 실패', f'업데이트하지 못해 원래 버전({__version__})으로 다시 열었습니다.\n\n{error}')
+
+    # ---------------- 불편한 점 보내기
+    def open_feedback(self):
+        if self.feedback is None:
+            from .feedback_ui import FeedbackDialog   # 그 모듈이 이 모듈의 부품을 쓰므로 여기서 불러온다
+            self.feedback = FeedbackDialog(self)
+        self.feedback.exec()
 
     # ---------------- pandoc 확인
     def set_chip(self, text, tone):
@@ -2137,6 +2147,10 @@ class App(QMainWindow):
                 self.write_log(f'결과 JSON을 저장하지 못했습니다: {e}', 'err')
 
     def closeEvent(self, e):
+        if self.feedback and self.feedback.posting:
+            e.ignore()   # 등록 요청의 결과를 받은 뒤에 닫는다 (업데이트나 --close-on-done 이 닫는 경우)
+            QTimer.singleShot(500, self, self.close)
+            return
         if self.worker and self.worker.is_alive():
             if QMessageBox.question(self, '종료', '변환이 진행 중입니다. 중단하고 종료할까요?') != QMessageBox.Yes:
                 e.ignore()
