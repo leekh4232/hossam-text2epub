@@ -76,6 +76,15 @@ Hossam Text2Epub 는 유료 개발자 인증서로 서명하지 않았습니다.
 xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
 ```
 
+### Homebrew로 설치
+
+맥에서는 [Homebrew](https://brew.sh/)로도 설치할 수 있습니다. 서명이 없는 앱이라 처음 열기 전에 둘째 명령을 한 번 실행합니다. 이 명령은 macOS의 확인 절차를 건너뛰므로 믿을 수 있을 때만 씁니다.
+
+```sh
+brew install --cask leekh4232/tap/hossam-text2epub
+xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
+```
+
 ### Windows
 
 1. 받은 `Hossam-Text2Epub-windows-x64.exe` 를 원하는 폴더에 두고 이름을 `Hossam Text2Epub.exe` 로 바꿉니다. 바꾸지 않아도 첫 자동 업데이트 때 이 이름으로 바뀝니다.
