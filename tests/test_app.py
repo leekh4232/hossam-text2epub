@@ -221,6 +221,14 @@ def test_update_check_failure_is_silent_on_start_and_reported_on_manual_check(wi
     assert pump(qapp, lambda: len(shown) == 2, timeout=10) and "가장 새 버전" in shown[1]
 
 
+def test_help_button_opens_manual_page(window, monkeypatch):
+    opened = []
+    monkeypatch.setattr(app_mod.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    w = window()
+    next(b for b in w.findChildren(app_mod.QPushButton) if b.text() == "도움말").click()
+    assert opened == ["https://txt2epub.hossam.kr/manual.html"]
+
+
 def test_update_dialog_offers_release_page_when_run_from_source(qapp, monkeypatch):
     opened = []
     monkeypatch.setattr(app_mod.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))

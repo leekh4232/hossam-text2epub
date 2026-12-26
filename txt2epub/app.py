@@ -40,6 +40,7 @@ from . import __version__, single, txt2md, update
 
 APP_TITLE = 'Hossam Text2Epub'
 PANDOC_INSTALL_URL = 'https://pandoc.org/installing.html'
+MANUAL_URL = 'https://txt2epub.hossam.kr/manual.html'
 RES_DIR = Path(__file__).resolve().parent / 'resources'
 PANDOC_DIR = update.CONFIG_DIR / 'bin'   # 자동 설치한 pandoc 위치
 # 이 프로그램이 text-to-epub 스킬 안에 있던 때 자동 설치한 pandoc 도 찾아 쓴다
@@ -832,6 +833,7 @@ class App(QMainWindow):
         menu_btn = button('도구', 'ghost')
         menu_btn.setMenu(self.build_menu())
         top.addWidget(menu_btn)
+        top.addWidget(button('도움말', 'ghost', '사용법 매뉴얼을 웹 브라우저로 열기', self.open_manual))
         lay.addLayout(top)
 
         self.pandoc_banner = Banner()
@@ -1199,6 +1201,10 @@ class App(QMainWindow):
             from .feedback_ui import FeedbackDialog   # 그 모듈이 이 모듈의 부품을 쓰므로 여기서 불러온다
             self.feedback = FeedbackDialog(self)
         self.feedback.exec()
+
+    # ---------------- 도움말
+    def open_manual(self):
+        QDesktopServices.openUrl(QUrl(MANUAL_URL))
 
     # ---------------- pandoc 확인
     def set_chip(self, text, tone):
