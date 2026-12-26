@@ -94,7 +94,7 @@ xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
 
 ## 사용 방법
 
-설치부터 화면을 하나씩 보며 따라 하려면 [사용법 매뉴얼](https://txt2epub.hossam.kr/manual.html)을 보세요. 실습용 예제 파일도 함께 있습니다.
+설치부터 화면을 하나씩 보며 따라 하려면 [사용법 매뉴얼](https://txt2epub.hossam.kr/manual.html)을 보세요. 실습용 예제 파일도 함께 있습니다. 0.2.1부터는 창 오른쪽 위의 「도움말」을 눌러도 열립니다.
 
 ### 화면에서 변환
 
