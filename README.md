@@ -43,6 +43,8 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 ## 내려받기
 
+맥은 Homebrew, 윈도우는 Scoop으로 설치하는 방법을 권장함. 명령은 [설치와 첫 실행](#설치와-첫-실행)에 있음
+
 ### macOS
 
 - [Hossam-Text2Epub-macos-arm64.zip](https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-macos-arm64.zip)
@@ -64,7 +66,52 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 Hossam Text2Epub 는 유료 개발자 인증서로 서명하지 않았습니다. 그래서 처음 열 때 운영체제가 경고를 띄웁니다. 아래 방법으로 한 번만 넘기면 됩니다.
 
-### macOS
+### Homebrew로 설치
+
+맥에서 권장하는 방법임. [Homebrew](https://brew.sh/)가 없으면 터미널에서 아래 명령으로 먼저 설치하고, 끝에 나오는 「Next steps」의 명령까지 실행함
+
+```sh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+이어서 앱을 설치함. 서명이 없는 앱이라 처음 열기 전에 둘째 명령을 한 번 실행함. 이 명령은 macOS의 확인 절차를 건너뛰므로 이 방법으로 받은 앱에만 써야 함
+
+```sh
+brew install --cask leekh4232/tap/hossam-text2epub
+xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
+```
+
+직접 받은 앱이 「응용 프로그램」 폴더에 있으면 설치가 멈춤. 앱을 끝내고 휴지통으로 옮긴 뒤 다시 설치함. 설정은 남음
+
+### Scoop으로 설치
+
+윈도우에서 권장하는 방법임. [Scoop](https://scoop.sh/)이 없으면 PowerShell을 관리자 권한이 아닌 보통 창으로 열어 먼저 설치함. 첫 줄은 내 계정에서 설치 스크립트를 실행할 수 있게 하는 설정임
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
+```
+
+이어서 앱 목록을 추가하고 앱을 설치함. 목록을 받을 때 Git이 필요하며, 이미 있으면 첫 줄은 건너뜀. 설치한 앱은 시작 메뉴의 「Scoop Apps」에서 엶
+
+```powershell
+scoop install git
+scoop bucket add hossam https://github.com/leekh4232/scoop-bucket
+scoop install hossam/hossam-text2epub
+```
+
+직접 받은 앱을 쓰고 있었다면 앱을 끝내고 Scoop으로 설치한 뒤 이전 파일을 지움. 설정은 그대로 이어짐
+
+### 업데이트와 삭제
+
+- 맥 업데이트: 앱 안의 자동 업데이트
+- 맥 삭제: `brew uninstall --cask hossam-text2epub`
+- 윈도우 업데이트: 앱을 완전히 끝낸 뒤 `scoop update`, `scoop update hossam-text2epub` 실행. 앱 안의 자동 업데이트도 가능
+- 윈도우 삭제: `scoop uninstall hossam-text2epub`
+
+지우기 전에 앱을 끝냄. 설정은 지워지지 않음
+
+### macOS에서 직접 받은 파일
 
 1. 받은 `Hossam-Text2Epub-macos-arm64.zip` 을 더블클릭해 풉니다.
 2. `Hossam Text2Epub.app` 을 「응용 프로그램」 폴더로 옮깁니다. 이 폴더에 두어야 자동 업데이트가 됩니다.
@@ -77,16 +124,7 @@ Hossam Text2Epub 는 유료 개발자 인증서로 서명하지 않았습니다.
 xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
 ```
 
-### Homebrew로 설치
-
-맥에서는 [Homebrew](https://brew.sh/)로도 설치할 수 있습니다. 서명이 없는 앱이라 처음 열기 전에 둘째 명령을 한 번 실행합니다. 이 명령은 macOS의 확인 절차를 건너뛰므로 믿을 수 있을 때만 씁니다.
-
-```sh
-brew install --cask leekh4232/tap/hossam-text2epub
-xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
-```
-
-### Windows
+### Windows에서 직접 받은 파일
 
 1. 받은 `Hossam-Text2Epub-windows-x64.exe` 를 원하는 폴더에 두고 이름을 `Hossam Text2Epub.exe` 로 바꿉니다. 바꾸지 않아도 첫 자동 업데이트 때 이 이름으로 바뀝니다.
 2. 파일을 실행합니다. 「Windows의 PC 보호」 창이 뜨면 「추가 정보」를 누릅니다.
