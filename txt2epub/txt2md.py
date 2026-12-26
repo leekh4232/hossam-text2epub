@@ -18,7 +18,8 @@
   E. "[NNN] 장제목 n." / "[NNN] 장제목"
      D·E 는 B 와 같이 ## 본편 / ## 에필로그 → ### 장 → #### 회차 로 만든다. (n)이 없는 회차는 ### 장만 만든다.
   A·C 원고가 권 줄 없이 장이나 프롤로그로 시작하면 그 앞에 ## 본편 을 넣는다. 프롤로그 바로 뒤가 권이면 ## 프롤로그 로 둔다.
-  첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 둔다. 권 줄이 하나도 없으면 그 뒤의 장도 ## 본편 아래에 둔다.
+  앞에 소개가 있으면 권 앞의 서장도 ## 로 둔다.
+  첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 두고, 그 뒤에 권 줄 없이 나오는 장은 ## 본편 아래에 둔다.
 EPUB 목차는 2~3수준(권·장)으로 만든다: --shift-heading-level-by=-1 --toc-depth=2
 
 사용법: python txt2md.py 입력.txt [출력.md] [--title 제목] [--author 작가] [--publisher 출판사] [--date 날짜] [--rights 저작권]
@@ -101,7 +102,6 @@ def yaml_str(s: str) -> str:
 def convert(lines, title, author, publisher='', date='', rights='', intro_title='작품 소개'):
     out = []
     section = None      # 마지막에 낸 '##' 제목. 아직 없으면 첫 회차 앞 본문을 작품 소개로 묶는다
-    has_volume = any(RE_VOLUME.match(s) or RE_VOL_EPISODE.match(s) for s in map(str.strip, lines))
     report = {'volumes': 0, 'chapters': 0, 'episodes': 0, 'removed_broken': 0,
               'removed_leftover': 0, 'removed_markers': 0, 'warnings': []}
 
@@ -121,15 +121,21 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
     def open_main():
         """권 줄 없이 장이 먼저 나온 원고. 본편을 열어 장이나 본문이 작품 소개로 묶이지 않게 한다."""
         nonlocal in_main
-        if section is None or (section in ('작품 소개', intro_title) and not has_volume):
+        if not report['volumes']:
             heading(2, '본편')
             in_main = True
             report['volumes'] += 1
 
     def volume_follows():
-        """프롤로그 다음에 나오는 제목이 권인지."""
-        titles = (s for s in map(str.strip, lines[i:]) if looks_like_heading(s) and not RE_PROLOGUE.match(s))
-        return RE_VOLUME.match(next(titles, '')) is not None
+        """프롤로그나 서장 다음에 나오는 제목이 권인지. 소개가 없는 원고는 프롤로그 바로 뒤의 'N권' 줄만 본다."""
+        for s in map(str.strip, lines[i:]):
+            if RE_VOLUME.match(s) or (section and RE_VOL_EPISODE.match(s)):
+                return True
+            if RE_PROLOGUE.match(s) or (section and (s.startswith('서장') or RE_SERIAL_NO.match(s))):
+                continue
+            if looks_like_heading(s):
+                return False
+        return False
 
     i = 0
     n = len(lines)
@@ -215,9 +221,11 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             if m and len(s) <= 60:
                 kind, name, no = m.group(1) + (m.group(2) or ''), m.group(3).strip(), m.group(4)
                 key = ('C', kind, name)
-                open_main()
+                before_volume = section and not report['volumes'] and kind.startswith('서장') and volume_follows()
+                if not before_volume:
+                    open_main()
                 if cur_chapter != key:
-                    heading(3, escape_md(f'{kind} {name}'))
+                    heading(2 if before_volume else 3, escape_md(f'{kind} {name}'))
                     cur_chapter = key
                     report['chapters'] += 1
                 if no:
@@ -272,7 +280,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             m = RE_PROLOGUE.match(s)
             if m:
                 if cur_chapter != ('P', '프롤로그'):
-                    if section is None and volume_follows():
+                    if not report['volumes'] and volume_follows():
                         heading(2, '프롤로그')
                     else:
                         open_main()
