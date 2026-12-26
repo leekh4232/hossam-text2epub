@@ -292,7 +292,7 @@ def test_update_check_runs_on_plain_start_only(window, qapp, monkeypatch, tmp_pa
     """명령줄로 변환을 맡긴 실행에서는 업데이트 알림이 끼어들지 않는다."""
     calls = []
     monkeypatch.setattr(app_mod.App, "check_update", lambda self, manual=True: calls.append((self, manual)))
-    monkeypatch.setattr(app_mod.App, "show_update_error", lambda self: calls.append((self, "error")))
+    monkeypatch.setattr(app_mod.App, "finish_update", lambda self: calls.append((self, "error")))
     plain, job = window(), window("--input", "없는.md", "--result-json", str(tmp_path / "r.json"))
     off = window()
     off.settings.setValue("update_check", False)
@@ -302,6 +302,21 @@ def test_update_check_runs_on_plain_start_only(window, qapp, monkeypatch, tmp_pa
     assert (plain, False) in calls and (plain, "error") in calls
     assert not [c for c in calls if c[0] is job]
     assert (quiet, False) not in calls
+
+
+def test_old_exes_are_removed_unless_the_last_update_failed(window, qapp, monkeypatch, tmp_path):
+    cleaned, shown = [], []
+    monkeypatch.setattr(app_mod, "IS_WIN", True)
+    monkeypatch.setattr(update, "install_target", lambda: tmp_path / "Hossam Text2Epub.exe")
+    monkeypatch.setattr(update, "remove_old_exes", cleaned.append)
+    monkeypatch.setattr(app_mod.App, "warn_box", lambda self, title, text: shown.append(title))
+    w = window("--input", "없는.md")  # 명령줄 작업에서는 저절로 불리지 않는다
+    monkeypatch.setattr(update, "take_error", lambda: "교체 실패")
+    w.finish_update()
+    assert shown == ["업데이트 실패"] and not cleaned
+    monkeypatch.setattr(update, "take_error", lambda: "")
+    w.finish_update()
+    assert pump(qapp, lambda: cleaned == [tmp_path], timeout=5)
 
 
 def test_update_check_failure_is_silent_on_start_and_reported_on_manual_check(window, qapp, monkeypatch):

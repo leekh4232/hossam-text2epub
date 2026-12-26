@@ -16,6 +16,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -35,6 +36,8 @@ APP_NAME = "Hossam Text2Epub"
 _MAC_APP = f"{APP_NAME}.app"  # zip 안의 앱 이름
 _MAC_BINARY = f"Contents/MacOS/{APP_NAME}"
 _WIN_EXE = f"{APP_NAME}.exe"
+# 윈도우 업데이트가 옮겨 둔 옛 실행 파일. 배포한 적이 있는 이름과, 브라우저가 겹친 이름에 붙이는 (1) 만 인정한다
+_WIN_OLD_EXE = re.compile(r"(Hossam[ -]Text2Epub|txt2epub)(-windows-x64)?( \(\d+\))?\.exe\.old", re.IGNORECASE)
 CONFIG_DIR = Path.home() / ".config" / "txt2epub"  # 자동 설치한 pandoc 과 업데이트 오류 기록을 두는 곳
 
 
@@ -256,6 +259,23 @@ def take_error() -> str:
     return text
 
 
+def remove_old_exes(folder: Path, tries: int = 12, wait: float = 5.0) -> None:
+    """윈도우 업데이트가 folder 에 남긴 옛 실행 파일을 지운다. 0.2.6 까지는 지우지 못하고 남겼다.
+
+    교체 중인 다른 사본의 되돌릴 파일을 지우지 않도록 먼저 기다리고, 아직 잠겨 있으면 다시 해 본다.
+    """
+    for _ in range(tries):
+        time.sleep(wait)
+        left = [p for p in folder.glob("*.old") if _WIN_OLD_EXE.fullmatch(p.name) and p.is_file()]
+        if not left:
+            return
+        for path in left:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 def _sh(value) -> str:
     return "'" + str(value).replace("'", "'\\''") + "'"
 
@@ -328,11 +348,12 @@ $new = {_ps(new)}
 $err = {_ps(error)}
 $old = "$exe.old"
 $run = $exe
+$replaced = $false
 try {{
     for ($i = 0; $i -lt 120 -and (Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue); $i++) {{
         Start-Sleep -Milliseconds 500
     }}
-    # 한 파일로 묶은 실행 파일은 뒷정리가 끝날 때까지 잠겨 있으므로 풀릴 때까지 다시 해 본다
+    # 백신 등이 잠시 붙잡고 있으면 풀릴 때까지 다시 해 본다
     Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
     $moved = $false
     for ($i = 0; $i -lt 60 -and -not $moved; $i++) {{
@@ -352,12 +373,17 @@ try {{
         throw '새 실행 파일을 제자리에 놓지 못해 원래 파일로 되돌렸습니다.'
     }}
     $run = $dest
-    Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+    $replaced = $true
 }} catch {{
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $err) | Out-Null
     Set-Content -LiteralPath $err -Value $_.Exception.Message -Encoding UTF8
 }}
 {'Start-Process -FilePath $run' if relaunch else ''}
+# 한 파일로 묶은 프로그램은 바깥 프로세스가 임시 폴더를 치우느라 더 늦게 끝난다. 그동안 옮길 수는 있어도 지울 수는 없다
+for ($i = 0; $replaced -and $i -lt 60 -and (Test-Path -LiteralPath $old); $i++) {{
+    Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+}}
 """
 
 

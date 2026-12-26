@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -247,6 +248,34 @@ def test_take_error_reads_once():
     assert U.take_error() == "교체 실패" and U.take_error() == ""
 
 
+def test_remove_old_exes_touches_only_files_left_by_updates(tmp_path):
+    left = ["Hossam-Text2Epub-windows-x64.exe.old", "Hossam-Text2Epub-windows-x64 (1).exe.old",
+            "Hossam Text2Epub.exe.old", "txt2epub-windows-x64.exe.old", "txt2epub.exe.old"]
+    others = ["Hossam Text2Epub.exe", "Hossam Viewer.exe.old", "내 Hossam Text2Epub.exe.old", "txt2epub.old", "원고.txt.old"]
+    for name in left + others:
+        (tmp_path / name).write_bytes(b"MZ")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / left[0]).write_bytes(b"MZ")
+    U.remove_old_exes(tmp_path, tries=1, wait=0)
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([*others, "sub"])
+    assert (tmp_path / "sub" / left[0]).exists()
+
+
+def test_remove_old_exes_retries_while_the_file_is_in_use(tmp_path, monkeypatch):
+    old = tmp_path / "Hossam Text2Epub.exe.old"
+    old.write_bytes(b"MZ")
+    unlink, calls = Path.unlink, []
+
+    def busy_twice(path, *args, **kw):
+        calls.append(path)
+        if len(calls) < 3:
+            raise PermissionError
+        unlink(path, *args, **kw)
+    monkeypatch.setattr(Path, "unlink", busy_twice)
+    U.remove_old_exes(tmp_path, tries=5, wait=0)
+    assert calls == [old] * 3 and not old.exists()
+
+
 # ------------------------------------------------------------ 보조 스크립트
 
 
@@ -266,7 +295,7 @@ def test_windows_script_waits_replaces_restores_and_relaunches():
     order = [s.index(x) for x in ("Get-Process -Id", "Move-Item -LiteralPath $exe -Destination $old",
                                   "Move-Item -LiteralPath $new -Destination $dest",
                                   "Move-Item -LiteralPath $old -Destination $exe", "Set-Content -LiteralPath $err",
-                                  "Start-Process -FilePath $run")]
+                                  "Start-Process -FilePath $run", "for ($i = 0; $replaced")]
     assert order == sorted(order)
     assert "Start-Process" not in U.windows_script(Path("a.exe"), Path("b.exe"), 1, Path("e"), relaunch=False)
 
@@ -324,6 +353,25 @@ def test_windows_script_waits_for_the_app_to_exit(tmp_path):
         running.wait()
     assert p.wait(timeout=120) == 0
     assert installed.read_bytes() == b"MZ new"
+
+
+@win_only
+def test_windows_script_removes_old_exe_that_is_still_running(tmp_path):
+    """한 파일로 묶은 프로그램은 기다리던 프로세스가 끝난 뒤에도 바깥 프로세스가 잠시 남아 실행 파일을 붙잡는다."""
+    installed = tmp_path / "Hossam-Text2Epub-windows-x64.exe"
+    shutil.copy(Path(os.environ["SystemRoot"], "System32", "ping.exe"), installed)
+    new = tmp_path / "work" / WIN
+    new.parent.mkdir()
+    new.write_bytes(b"MZ new")
+    outer = subprocess.Popen([str(installed), "-n", "6", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    try:
+        p = U.start_install(installed, new, pid=ended_pid(), platform="win32", relaunch=False)
+        assert p.wait(timeout=120) == 0
+    finally:
+        outer.kill()
+        outer.wait()
+    assert U.installed_path(installed, "win32").read_bytes() == b"MZ new"
+    assert not Path(f"{installed}.old").exists()
 
 
 @win_only

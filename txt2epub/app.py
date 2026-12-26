@@ -855,7 +855,7 @@ class App(QMainWindow):
         elif not (opts and (opts.result_json or opts.close_on_done)):
             # 명령줄 작업 없이 연 경우에만 지난 업데이트의 실패를 알리고 새 버전을 확인한다
             # (명령줄로 변환을 맡긴 쪽이 기다리는 동안 알림 창이 끼어들지 않게)
-            QTimer.singleShot(0, self.show_update_error)
+            QTimer.singleShot(0, self.finish_update)
             if self.settings.value('update_check', True, type=bool):
                 QTimer.singleShot(2000, lambda: self.check_update(manual=False))
 
@@ -1238,11 +1238,13 @@ class App(QMainWindow):
         if d.restart:
             self.close()   # 보조 스크립트가 이 프로그램이 끝나기를 기다린다
 
-    def show_update_error(self):
-        """지난 업데이트가 실패해 원래 버전으로 다시 열린 경우 그 이유를 알린다."""
+    def finish_update(self):
+        """지난 업데이트가 실패해 원래 버전으로 다시 열린 경우 그 이유를 알리고, 아니면 남은 옛 실행 파일을 지운다."""
         error = update.take_error()
         if error:
             self.warn_box('업데이트 실패', f'업데이트하지 못해 원래 버전({__version__})으로 다시 열었습니다.\n\n{error}')
+        elif IS_WIN and (target := update.install_target()):
+            threading.Thread(target=update.remove_old_exes, args=(target.parent,), daemon=True).start()
 
     # ---------------- 불편한 점 보내기
     def open_feedback(self):
