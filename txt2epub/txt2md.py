@@ -18,7 +18,7 @@
   E. "[NNN] 장제목 n." / "[NNN] 장제목"
      D·E 는 B 와 같이 ## 본편 / ## 에필로그 → ### 장 → #### 회차 로 만든다. (n)이 없는 회차는 ### 장만 만든다.
   A·C 원고가 권 줄 없이 장이나 프롤로그로 시작하면 그 앞에 ## 본편 을 넣는다. 프롤로그 바로 뒤가 권이면 ## 프롤로그 로 둔다.
-  첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 둔다.
+  첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 둔다. 권 줄이 하나도 없으면 그 뒤의 장도 ## 본편 아래에 둔다.
 EPUB 목차는 2~3수준(권·장)으로 만든다: --shift-heading-level-by=-1 --toc-depth=2
 
 사용법: python txt2md.py 입력.txt [출력.md] [--title 제목] [--author 작가] [--publisher 출판사] [--date 날짜] [--rights 저작권]
@@ -100,7 +100,8 @@ def yaml_str(s: str) -> str:
 
 def convert(lines, title, author, publisher='', date='', rights='', intro_title='작품 소개'):
     out = []
-    h2_open = [False]   # '##' 를 한 번이라도 냈는지 (첫 회차 앞 본문을 작품 소개로 묶기 위함)
+    section = None      # 마지막에 낸 '##' 제목. 아직 없으면 첫 회차 앞 본문을 작품 소개로 묶는다
+    has_volume = any(RE_VOLUME.match(s) or RE_VOL_EPISODE.match(s) for s in map(str.strip, lines))
     report = {'volumes': 0, 'chapters': 0, 'episodes': 0, 'removed_broken': 0,
               'removed_leftover': 0, 'removed_markers': 0, 'warnings': []}
 
@@ -109,17 +110,18 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
         out.append('')
 
     def heading(level, text):
+        nonlocal section
         if level == 2:
-            h2_open[0] = True
+            section = text
         if out and out[-1] != '':
             out.append('')
         out.append('#' * level + ' ' + text)
         out.append('')
 
     def open_main():
-        """권 줄 없이 장이 먼저 나온 원고. 상위 제목이 없으면 뒤의 본문이 작품 소개로 묶이므로 본편을 연다."""
+        """권 줄 없이 장이 먼저 나온 원고. 본편을 열어 장이나 본문이 작품 소개로 묶이지 않게 한다."""
         nonlocal in_main
-        if not h2_open[0]:
+        if section is None or (section in ('작품 소개', intro_title) and not has_volume):
             heading(2, '본편')
             in_main = True
             report['volumes'] += 1
@@ -270,7 +272,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             m = RE_PROLOGUE.match(s)
             if m:
                 if cur_chapter != ('P', '프롤로그'):
-                    if not h2_open[0] and volume_follows():
+                    if section is None and volume_follows():
                         heading(2, '프롤로그')
                     else:
                         open_main()
@@ -319,7 +321,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
                 in_letter = True
                 continue
 
-        if not h2_open[0]:
+        if section is None:
             heading(2, intro_title)
             prev_kind = 'h'
         if is_scene_break(s):
