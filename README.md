@@ -60,7 +60,7 @@ Claude Code 같은 AI 에이전트에 말로 부탁해 원고 정리, EPUB 변�
 
 - 변환에는 [pandoc](https://pandoc.org/) 이 필요합니다. 프로그램에 함께 넣지 않았습니다.
 - 컴퓨터에 pandoc 이 없으면 프로그램이 알려 줍니다. 「자동 설치」를 누르면 [pandoc 공식 릴리스](https://github.com/jgm/pandoc/releases)에서 실행 파일을 받아 `~/.config/txt2epub/bin` 에 둡니다. 관리자 권한은 필요 없습니다.
-- 직접 설치한 pandoc 이 있으면 그것을 씁니다.
+- 직접 설치한 pandoc 이 있으면 그것을 씁니다. 여러 개가 있으면 가장 새 버전을 고르고, 「도구」 메뉴의 「pandoc 직접 지정…」으로 바꿀 수 있습니다.
 
 ## 설치와 첫 실행
 
@@ -180,16 +180,16 @@ txt2epub --input 책.md --cover cover.png --auto --close-on-done --result-json �
 | 인자 | 하는 일 |
 | --- | --- |
 | `--input 파일` | 원고(md 또는 txt) |
-| `--output 파일` | 저장할 EPUB. 주지 않으면 원고 옆에 저장합니다. 이름은 txt 이면 `원고이름.epub`, 앞머리에 제목이 있는 md 이면 `도서명ㅣ작가명.epub`(작가가 없으면 `도서명.epub`)입니다 |
+| `--output 파일` | 저장할 EPUB. 폴더 없이 이름만 주면 원고 폴더에 저장합니다. 주지 않으면 원고 옆에 저장합니다. 이름은 txt 이면 `원고이름.epub`, 앞머리에 제목이 있는 md 이면 `도서명ㅣ작가명.epub`(작가가 없으면 `도서명.epub`)입니다 |
 | `--cover 파일` | 표지 그림. 빈 문자열(`""`)을 주면 표지 없이 만듭니다 |
 | `--meta KEY=VALUE` | 메타데이터. 여러 번 쓸 수 있습니다. KEY 는 `title` `author` `publisher` `date` `lang` `description` `rights` `identifier` |
 | `--auto` | 창이 뜨면 기본값으로 바로 변환을 시작합니다 |
-| `--close-on-done` | 변환이 끝나면 창을 닫습니다. 성공하면 종료 코드 0, 실패하면 1 입니다 |
-| `--result-json 파일` | 결과를 JSON 으로 저장합니다 |
+| `--close-on-done` | 변환에 성공하면 창을 닫습니다. 실패하면 이유를 볼 수 있게 창을 그대로 둡니다. 종료 코드는 마지막 변환이 성공했으면 0, 아니면 1 입니다 |
+| `--result-json 파일` | 결과를 JSON 으로 저장합니다. 폴더가 없으면 만듭니다 |
 | `--check` | pandoc 과 내장 리소스만 확인하고 끝냅니다. 정상이면 종료 코드 0 입니다 |
 | `--selftest [결과파일]` | 화면 없이 창 만들기와 변환을 점검합니다 |
 
-결과 JSON 은 아래와 같습니다. 실패하면 `status` 가 `fail` 이고 `message` 에 이유가 들어갑니다.
+결과 JSON 은 아래와 같습니다. 성공하지 못하면 `status` 가 아래 표의 값이고 `message` 에 이유가 들어갑니다.
 
 ```json
 {
@@ -201,6 +201,15 @@ txt2epub --input 책.md --cover cover.png --auto --close-on-done --result-json �
   "warnings": 0
 }
 ```
+
+| `status` | 뜻 |
+| --- | --- |
+| `done` | 변환 성공 |
+| `fail` | 변환 실패 |
+| `cancelled` | 변환하는 동안 사용자가 취소하거나 창을 닫음 |
+| `aborted` | 변환 전 확인 창에서 사용자가 그만둠 |
+| `closed` | 변환하지 않고 창을 닫음 |
+| `busy` | 변환기 창이 이미 열려 있음 |
 
 변환기 창은 한 번에 하나만 열립니다. 이미 열려 있을 때 다시 실행하면 변환하지 않고 열려 있던 창을 앞으로 띄운 뒤 종료 코드 1 로 끝납니다. 이때 결과 JSON 은 `{"status": "busy"}` 입니다.
 

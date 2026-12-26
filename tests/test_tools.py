@@ -2,11 +2,15 @@
 import json
 import subprocess
 import sys
+import unicodedata
 import zipfile
+from pathlib import Path
 
 import pytest
 
-from txt2epub import txt2md
+from conftest import PANDOC, needs_pandoc
+from txt2epub import merge_txt, txt2md
+from txt2epub.app import BAT_DEFAULTS
 
 # 직접 쓴 짧은 원고 (형식 A: N권 / N장 제목(n))
 MANUSCRIPT = """1권
@@ -83,6 +87,85 @@ def test_convert_without_a_leading_volume_line(text, expected):
     assert [line for line in md.splitlines() if line.startswith("#")] == ["# 책", *expected]
 
 
+@pytest.mark.parametrize("text, expected", [
+    # 본문의 구분선(---) 앞에 회차가 있으면 소개가 아니다
+    ("1권\n1장 첫(1)\n가\n---\n나", ["## 1권", "### 1장 첫", "#### 첫 (1)"]),
+    # 형식 B·D·E 에 권 줄이 있으면 본편을 따로 열지 않는다
+    ("1권\n1. 첫 (1)\n가\n2권\n2. 둘 (1)\n나", ["## 1권", "### 첫", "#### 첫 (1)", "## 2권", "### 둘", "#### 둘 (1)"]),
+    ("1권\n1화. 첫\n가", ["## 1권", "### 첫"]),
+    ("1권\n[001] 첫 1.\n가", ["## 1권", "### 첫", "#### 첫 (1)"]),
+    # 권마다 있는 에필로그
+    ("1권\n에필로그 : 하나 (1)\n가\n2권\n1장 둘(1)\n나\n에필로그 : 셋 (1)\n다",
+     ["## 1권", "## 에필로그", "### 하나", "#### 하나 (1)", "## 2권", "### 1장 둘", "#### 둘 (1)",
+      "## 에필로그", "### 셋", "#### 셋 (1)"]),
+    # 작가의 말은 다음 권에서 끝난다
+    ("1권\n1장 첫(1)\n가\n==========\n후기\n2권\n1장 둘(1)\n나",
+     ["## 1권", "### 1장 첫", "#### 첫 (1)", "## 작가의 말", "## 2권", "### 1장 둘", "#### 둘 (1)"]),
+    ("1권\n1장 첫(1)\n가\n= 독자님들께 드리는 편지 =\n후기\n책 2권 (2화)\n1장 ― 둘\n나",
+     ["## 1권", "### 1장 첫", "#### 첫 (1)", "## 작가의 말", "## 2권", "### 1장 둘"]),
+    # 뒤에 회차가 이어지는 구분선은 작가의 말이 아니다
+    ("1장 첫(1)\n가\n==========\n나\n2장 둘(1)\n다", ["## 본편", "### 1장 첫", "#### 첫 (1)", "### 2장 둘", "#### 둘 (1)"]),
+    # 권 줄과 연재 표시 줄이 같은 권을 가리킬 때(merge_txt --mark-volumes)
+    ("1권\n책 1권 (1화)\n1장 ― 첫\n가", ["## 1권", "### 1장 첫"]),
+    # 40자가 넘는 도서명
+    ("아주 긴 도서명 " * 5 + "2권 (31화)\n1장 ― 첫\n가", ["## 2권", "### 1장 첫"]),
+    # 제목 줄 앞의 빈 줄
+    ("\n\n# 책\n1장 첫(1)\n가", ["## 본편", "### 1장 첫", "#### 첫 (1)"]),
+])
+def test_convert_keeps_volumes_and_chapters_apart(text, expected):
+    md, _ = txt2md.convert(text.splitlines(), "책", "호쌤")
+    assert [line for line in md.splitlines() if line.startswith("#")] == ["# 책", *expected]
+
+
+@pytest.mark.parametrize("line, episode", [
+    ("[012] 첫 만남 1.", ("첫 만남", 1)), ("[012 첫 만남 1.", ("첫 만남", 1)), ("[012회] 끝 [완결]", ("끝", None)),
+    ("[100골드를 획득했습니다.]", None), ("[100 골드를 획득했습니다.]", None), ("[2024년 3월 5일]", None), ("[30]", None),
+])
+def test_bracketed_body_lines_are_not_episodes(line, episode):
+    m = txt2md.match_serial(line)
+    assert (m and m[1:]) == episode
+
+
+# 본문 줄이 EPUB 에서 그대로 보여야 한다. 번호나 기호로 시작하면 pandoc 이 목록·정의·구역으로 읽는다
+BODY_LINES = ["(1) 첫째", "1. 첫째", "1.", "2)", "a. 가", "b) 나", "(c) 다", "II. 로마", "iv) 넷", "Mr. 김", ": 뜻", "::: 구역",
+              ":::", "- 대화", "+ 더하기", "> 인용", "# 해시", "|세로|", "[100골드를 획득했습니다.]", "<b>태그</b>", "*별* _밑_",
+              "~~~", "```", "\\", "50% & $3", "[^1]: 각주", "---"]
+
+
+@needs_pandoc
+@pytest.mark.parametrize("mark", ["* * *", "***", "# # #", "☆ ☆ ☆"])
+def test_body_lines_and_scene_breaks_survive_pandoc(mark):
+    import xml.etree.ElementTree as ET
+    text = ["1장 첫(1)", *BODY_LINES, mark, "끝"]
+    md, _ = txt2md.convert(text, "책", "")
+    r = subprocess.run([PANDOC, f"--from={BAT_DEFAULTS['from']}", "--to=html", "--wrap=none"], input=md,
+                       capture_output=True, encoding="utf-8")
+    body = ET.fromstring(f"<body>{r.stdout}</body>".replace("&nbsp;", " "))
+    assert ["".join(p.itertext()).strip() for p in body.iter("p")] == [*BODY_LINES, mark, "끝"]
+
+
+def test_control_characters_are_removed():
+    assert txt2md.clean_text("가\x00나\x1f다\ufffe\t라\x0c마\r\n") == "가나다\t라\n마\r\n"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp949", "utf-16", "utf-16-le"])
+def test_decode_reads_common_encodings(encoding):
+    assert txt2md.decode(MANUSCRIPT.encode(encoding))[0] == MANUSCRIPT
+
+
+def test_decode_refuses_a_damaged_file():
+    """한 바이트가 깨진 UTF-8 을 UTF-16 으로 읽어 책 전체가 한자가 된 적이 있다."""
+    data = "비가 그친 아침이었다.".encode()
+    broken = data[:3] + b"\xff" + data[4:]
+    assert txt2md.decode(broken) == txt2md.decode(broken + b"\n") == (None, None)
+
+
+def test_book_title_comes_from_the_first_line_or_the_file_name():
+    assert txt2md.book_title(["", "# 책 "], "이름") == "책"
+    assert txt2md.book_title(["# 12", "본문"], "이름") == "이름"
+    assert txt2md.book_title([], unicodedata.normalize("NFD", "가나")) == "가나"
+
+
 def test_convert_omits_missing_author():
     md, _ = txt2md.convert(MANUSCRIPT.splitlines(), "책", "")
     assert "author" not in md
@@ -104,6 +187,32 @@ def test_txt2md_command_analyze_and_convert(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "회차 3" in r.stdout
     assert (tmp_path / "원고.md").read_text(encoding="utf-8").count("\n#### ") == 3
+
+
+def test_txt2md_command_never_overwrites_the_manuscript(tmp_path):
+    src = tmp_path / "책.md"
+    src.write_text("1장 첫(1)\n\n손본 원고\n", encoding="utf-8")
+    for args in ([src], [src, src]):
+        r = run("txt2md", *args)
+        assert r.returncode == 1 and "입력 파일과 같습니다" in r.stderr
+    assert "손본 원고" in src.read_text(encoding="utf-8")
+
+
+def test_tools_report_a_missing_output_folder(tmp_path):
+    for n in (1, 2):
+        (tmp_path / f"{n}권.txt").write_text("1장 첫(1)\n가\n", encoding="utf-8")
+    for r in (run("txt2md", tmp_path / "1권.txt", tmp_path / "없음" / "책.md"),
+              run("merge_txt", tmp_path, "-o", tmp_path / "없음" / "책.txt")):
+        assert r.returncode == 1 and "저장하지 못했습니다" in r.stderr and "Traceback" not in r.stderr
+
+
+def test_write_text_keeps_the_old_file_when_it_fails(tmp_path, monkeypatch):
+    old = tmp_path / "책.md"
+    old.write_text("옛 글", encoding="utf-8")
+    monkeypatch.setattr(txt2md.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("실패")))
+    with pytest.raises(OSError):
+        txt2md.write_text(old, "새 글")
+    assert old.read_text(encoding="utf-8") == "옛 글" and list(tmp_path.iterdir()) == [old]
 
 
 def test_txt2md_command_reports_unsupported_pattern(tmp_path):
@@ -128,6 +237,16 @@ def test_merge_txt_orders_by_number_and_marks_volumes(tmp_path):
     merged = (tmp_path / "병합.txt").read_text(encoding="utf-8-sig")
     lines = [line for line in merged.splitlines() if line.strip()]
     assert lines == ["1권", "1장 제목(1)", "1권 본문", "2권", "2장 제목(1)", "2권 본문", "10권", "10장 제목(1)", "10권 본문"]
+
+
+def test_merge_txt_reads_numbers_from_mac_and_odd_names(tmp_path):
+    for n in (1, 2):
+        (tmp_path / unicodedata.normalize("NFD", f"소설 {n}권 2024.txt")).write_text(f"본문{n}", encoding="utf-8")
+    (tmp_path / "._소설 1권.txt").write_bytes(b"\0\5\x16\7Mac OS X")  # 맥이 USB 에 함께 만드는 파일
+    r = run("merge_txt", tmp_path, "--mark-volumes", "-o", tmp_path / "합.txt")
+    assert r.returncode == 0, r.stdout
+    assert (tmp_path / "합.txt").read_text(encoding="utf-8-sig").split() == ["1권", "본문1", "2권", "본문2"]
+    assert merge_txt.natural_key(Path("1²2.txt")) == ["", 1, "²", 2, ".txt"]
 
 
 # ------------------------------------------------------------ check_epub
@@ -183,12 +302,17 @@ def test_check_epub_reports_problems(tmp_path):
         assert expected in problems
 
     (tmp_path / "아님.epub").write_text("zip 이 아님")
-    assert run("check_epub", tmp_path / "아님.epub").returncode == 1
+    zipfile.ZipFile(tmp_path / "빈.epub", "w").close()
+    with zipfile.ZipFile(tmp_path / "다른.epub", "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+    for name in ("아님", "빈", "다른"):
+        r = run("check_epub", tmp_path / f"{name}.epub")
+        assert r.returncode == 1 and check_line(r)["problems"]
 
 
 @pytest.mark.parametrize("tool", ["txt2md", "merge_txt", "check_epub"])
 def test_tool_scripts_still_run_on_their_own(tool):
     """`python txt2epub/<도구>.py` 로도 그대로 실행된다 (도움말이 나오면 인자 해석까지 간 것)."""
-    script = __import__("pathlib").Path(__file__).parent.parent / "txt2epub" / f"{tool}.py"
+    script = Path(__file__).parent.parent / "txt2epub" / f"{tool}.py"
     r = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, encoding="utf-8")
     assert r.returncode == 0 and "usage" in r.stdout

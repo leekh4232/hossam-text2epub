@@ -29,6 +29,12 @@ def norm(base, href):
     return posixpath.normpath(posixpath.join(posixpath.dirname(base), href.split('#')[0]))
 
 
+def fail(message):
+    print(f'열리지 않음: {message}')
+    print('CHECK ' + json.dumps({'problems': [message]}, ensure_ascii=False))
+    return 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('epub')
@@ -37,14 +43,18 @@ def main():
     ap.add_argument('--toc', type=int)
     ap.add_argument('--cover', action='store_true')
     a = ap.parse_args()
+    try:
+        with zipfile.ZipFile(a.epub) as z:
+            return check(z, a)
+    except (OSError, zipfile.BadZipFile) as e:
+        return fail(f'zip 아님: {e}')
+    except (KeyError, IndexError, AttributeError, TypeError, ET.ParseError) as e:
+        return fail(f'EPUB 의 필수 구조(container.xml·OPF·목차)를 읽지 못함: {e}')
+
+
+def check(z, a):
     problems, info = [], {}
     bad = problems.append
-    try:
-        z = zipfile.ZipFile(a.epub)
-    except (OSError, zipfile.BadZipFile) as e:
-        print(f'열리지 않음: {e}')
-        print('CHECK ' + json.dumps({'problems': [f'zip 아님: {e}']}, ensure_ascii=False))
-        return 1
     names = set(z.namelist())
     first = z.infolist()[0]
     if first.filename != 'mimetype' or first.compress_type != zipfile.ZIP_STORED:

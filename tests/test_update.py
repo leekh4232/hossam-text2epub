@@ -1,5 +1,6 @@
 """자동 업데이트: 버전 비교, 릴리스 응답 해석, 첨부 파일 고르기, 건너뛴 버전, 받기, 보조 스크립트."""
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -199,6 +200,19 @@ def test_download_rejects_zip_without_the_app(tmp_path):
         z.writestr("readme.txt", "x")
     with pytest.raises(U.UpdateError, match="zip"):
         U.download(asset_for(MAC, buf.getvalue()), tmp_path, opener=lambda req, timeout: FakeResponse(buf.getvalue()))
+
+
+def test_install_target_checks_real_folder_permissions(tmp_path, monkeypatch):
+    """윈도우의 os.access 는 Program Files 에도 쓸 수 있다고 답한다."""
+    monkeypatch.setattr(U.tempfile, "TemporaryFile", lambda dir: (_ for _ in ()).throw(PermissionError()))
+    assert U.install_target(str(tmp_path / "a.exe"), frozen=True, platform="win32") is None
+
+
+def test_download_reports_a_broken_response(tmp_path):
+    def opener(req, timeout):
+        raise http.client.BadStatusLine("x")
+    with pytest.raises(U.UpdateError):
+        U.download(asset_for(WIN, b"MZ"), tmp_path, opener=opener)
 
 
 def test_download_cancel_and_network_error(tmp_path):

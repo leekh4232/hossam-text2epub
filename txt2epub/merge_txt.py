@@ -13,31 +13,29 @@
 import argparse
 import re
 import sys
+import unicodedata
 from pathlib import Path
+
+try:
+    from .txt2md import decode, write_text
+except ImportError:   # `python txt2epub/merge_txt.py` 로 파일을 직접 실행한 경우
+    from txt2md import decode, write_text
 
 RE_VOLUME_LINE = re.compile(r'^(\d+)권$')
 
 
 def natural_key(p):
-    return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', p.name)]
+    return [int(t) if t.isdecimal() else t.lower() for t in re.split(r'(\d+)', p.name)]
 
 
 def file_number(p):
     """파일 이름의 권 번호. 'N권' 우선, 없으면 마지막 숫자."""
-    m = re.search(r'(\d+)\s*권', p.stem)
+    stem = unicodedata.normalize('NFC', p.stem)   # 맥에서 온 이름은 '권' 이 자모로 풀려 있을 수 있다
+    m = re.search(r'(\d+)\s*권', stem)
     if m:
         return int(m.group(1))
-    nums = re.findall(r'\d+', p.stem)
+    nums = re.findall(r'\d+', stem)
     return int(nums[-1]) if nums else None
-
-
-def decode(data):
-    for enc in ('utf-8-sig', 'cp949', 'utf-16'):
-        try:
-            return data.decode(enc), enc
-        except UnicodeDecodeError:
-            continue
-    return None, None
 
 
 def main():
@@ -55,7 +53,9 @@ def main():
 
     if len(a.inputs) == 1 and Path(a.inputs[0]).is_dir():
         folder = Path(a.inputs[0])
-        files = sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == '.txt'), key=natural_key)
+        # 점으로 시작하는 파일은 맥이 USB 등에 함께 만드는 부속 파일(._이름)이다
+        files = sorted((p for p in folder.iterdir()
+                        if p.is_file() and p.suffix.lower() == '.txt' and not p.name.startswith('.')), key=natural_key)
         default_out = folder.parent / f'{folder.name}.txt'
     else:
         files = [Path(x) for x in a.inputs]
@@ -105,7 +105,10 @@ def main():
         print('확인 필요:', pr)
     if a.dry_run:
         sys.exit(2 if problems else 0)
-    out.write_text('\n\n\n'.join(parts) + '\n', encoding='utf-8-sig')
+    try:
+        write_text(out, '\n\n\n'.join(parts) + '\n', 'utf-8-sig')
+    except OSError as e:
+        sys.exit(f'파일을 저장하지 못했습니다: {out}\n{e.strerror}')
     print(f'병합: {out} ({out.stat().st_size:,} bytes)' + (' — "N권" 줄 삽입' if a.mark_volumes else ''))
     sys.exit(2 if problems else 0)
 

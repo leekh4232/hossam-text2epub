@@ -34,7 +34,8 @@ import queue
 import traceback
 import webbrowser
 import zipfile
-from pathlib import Path
+from html import escape
+from pathlib import Path, PureWindowsPath
 
 from . import __version__, single, txt2md, update
 
@@ -97,9 +98,10 @@ class CheckError(Exception):
 # ---------------------------------------------------------------- 유틸리티
 
 def find_pandoc(custom=None):
+    """쓸 pandoc. custom 이 있으면 그것, 없으면 찾은 것 가운데 가장 새 버전."""
+    if custom and Path(custom).is_file():
+        return Path(custom)
     cands = []
-    if custom:
-        cands.append(Path(custom))
     w = shutil.which('pandoc')
     if w:
         cands.append(Path(w))
@@ -113,10 +115,14 @@ def find_pandoc(custom=None):
     else:
         # Finder 에서 띄우면 PATH 에 Homebrew 경로가 없을 수 있어 직접 찾는다
         cands += [Path('/opt/homebrew/bin/pandoc'), Path('/usr/local/bin/pandoc'), Path.home() / '.local/bin/pandoc']
-    for c in cands:
-        if c.is_file():
-            return c
-    return None
+    found = list({c.resolve(): c for c in reversed(cands) if c.is_file()}.values())[::-1]
+
+    def version(exe):
+        try:
+            return pandoc_version(exe)[0]
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return (-1,)
+    return max(found, key=version) if len(found) > 1 else next(iter(found), None)
 
 
 def open_path(path):
@@ -141,7 +147,14 @@ def pandoc_version(exe):
 
 
 def image_size(path):
-    """PNG/JPEG/GIF 이미지 크기와 실제 형식. 판별 불가 시 (None, None, 형식)."""
+    """PNG/JPEG/GIF 이미지 크기와 실제 형식. 판별 불가 시 (None, None, 형식), 그림이 아니거나 잘렸으면 형식도 None."""
+    try:
+        return _image_size(path)
+    except struct.error:
+        return None, None, None
+
+
+def _image_size(path):
     with open(path, 'rb') as f:
         head = f.read(32)
         if head.startswith(b'\x89PNG\r\n\x1a\n'):
@@ -185,12 +198,10 @@ def font_signature_ok(path):
 
 
 def decode_text(data):
-    for enc in ('utf-8-sig', 'cp949', 'utf-16'):
-        try:
-            return data.decode(enc), enc
-        except UnicodeDecodeError:
-            continue
-    raise CheckError('파일 인코딩을 판별할 수 없습니다 (UTF-8/CP949/UTF-16 모두 실패).')
+    text, enc = txt2md.decode(data)
+    if text is None:
+        raise CheckError(txt2md.UNREADABLE)
+    return text, enc
 
 
 def decode_head(path, size):
@@ -217,6 +228,10 @@ def glob_escape(path):
     return re.sub(r'([\[*?<])', r'[\1]', str(path))
 
 
+def glob_unescape(pattern):
+    return re.sub(r'\[([\[*?<])\]', r'\1', pattern)
+
+
 def epub_filename(title, author):
     """EPUB 파일 이름 규칙: '도서명ㅣ작가명.epub' (구분자는 한글 모음 'ㅣ'). 작가가 없으면 '도서명.epub'."""
     clean = lambda t: re.sub(r'\s+', ' ', re.sub(r'[\\/:*?"<>|]', '_', t)).strip(' .')
@@ -227,7 +242,10 @@ def epub_filename(title, author):
 
 
 def read_yaml_meta(text):
-    """md 앞머리 YAML 블록에서 'key: value' 형식의 단순 값만 읽는다."""
+    """md 앞머리 YAML 블록에서 'key: value' 형식의 단순 값만 읽는다.
+
+    여러 줄 글(|, >)이나 목록([가, 나]) 같은 값은 건너뛴다. 메타데이터 칸이 비어 있으면 pandoc 이 앞머리에서 직접 읽는다.
+    """
     m = re.match(r'^---\r?\n(.*?)\r?\n(?:---|\.\.\.)\r?\n', text, re.S)
     if not m:
         return {}
@@ -236,8 +254,14 @@ def read_yaml_meta(text):
         mm = re.match(r'^([A-Za-z_-]+):\s*(.*)$', line)
         if mm:
             v = mm.group(2).strip()
-            if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'':
-                v = v[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+            if v[:1] in tuple('|>[{&*!'):
+                continue
+            if q := re.match(r'"((?:\\.|[^"\\])*)"\s*(?:#.*)?$', v):
+                v = re.sub(r'\\(["\\])', r'\1', q.group(1))
+            elif q := re.match(r"'((?:''|[^'])*)'\s*(?:#.*)?$", v):
+                v = q.group(1).replace("''", "'")
+            else:
+                v = re.sub(r'(^|\s+)#.*$', '', v)
             meta[mm.group(1)] = v
     return meta
 
@@ -249,19 +273,70 @@ def isbn13_valid(digits):
     return (10 - s % 10) % 10 == int(digits[12])
 
 
+def split_windows_args(text):
+    """윈도우 프로그램이 명령줄을 나누는 규칙(subprocess.list2cmdline 의 반대). 역슬래시는 따옴표 앞에서만 특별하다."""
+    args, cur, quoted = [], None, False
+    for m in re.finditer(r'(\\*)"|(\s)|([^\s"])', text):
+        slashes, space, char = m.groups()
+        if slashes is not None:
+            cur = (cur or '') + '\\' * (len(slashes) // 2)
+            if len(slashes) % 2:
+                cur += '"'
+            else:
+                quoted = not quoted
+        elif space and not quoted:
+            if cur is not None:
+                args.append(cur)
+            cur = None
+        else:
+            cur = (cur or '') + (space or char)
+    if quoted:
+        raise ValueError('닫는 따옴표가 없습니다')
+    return args + ([cur] if cur is not None else [])
+
+
+def join_args(args):
+    """이 운영체제의 명령창에 붙여 넣을 수 있는 글. split_windows_args·shlex.split 의 반대다."""
+    return subprocess.list2cmdline(args) if IS_WIN else shlex.join(args)
+
+
+def bat_arg(arg):
+    """배치 파일에 적을 인자 하나. 이름에 든 %, & 같은 글자를 cmd 가 해석하지 않게 한다."""
+    if '"' in arg:   # 인자 안의 따옴표가 cmd 의 따옴표 상태를 뒤집으므로 특별한 글자를 하나씩 막는다
+        text = re.sub(r'([\^"&|<>()])', r'^\1', subprocess.list2cmdline([arg]))
+    else:
+        text = '"' + subprocess.list2cmdline([' ' + arg])[2:]   # 빈칸을 붙여 늘 따옴표로 감싸게 한 뒤 뗀다
+        if re.fullmatch(r'[\w./:=+\-]+', arg):
+            text = arg
+    return text.replace('%', '%%')
+
+
+def split_bat_line(line):
+    """배치 파일의 명령 한 줄을 인자로 나눈다. cmd 의 ^ 와 %% 를 먼저 푼다."""
+    parts = re.split(r'(\^.|"[^"]*")', line)
+    return split_windows_args(''.join(p[1:] if p.startswith('^') else p for p in parts).replace('%%', '%'))
+
+
 def parse_bat(text):
-    """pandoc-works.bat 의 pandoc 인자를 해석한다."""
-    joined = re.sub(r'\^\s*\r?\n', ' ', text)
-    m = re.search(r'^\s*pandoc(?:\.exe)?\s+(.*)$', joined, re.M | re.I)
-    if not m:
+    """배치 파일(pandoc-works.bat 이나 이 앱이 저장한 것)의 pandoc 인자를 해석한다."""
+    joined = re.sub(r'\^[ \t]*\r*\n', ' ', text)
+    for line in joined.splitlines():
+        m = re.match(r'\s*("[^"]*"|\S+)', line)
+        if m and PureWindowsPath(m.group(1).strip('"')).name.lower() in ('pandoc', 'pandoc.exe'):
+            args = split_bat_line(line)[1:]
+            break
+    else:
         raise CheckError('배치 파일에서 pandoc 명령을 찾지 못했습니다.')
-    args = shlex.split(m.group(1), posix=True)
-    res = {'fonts': [], 'meta': {}}
+    res = {'fonts': [], 'meta': {}, 'extra': []}
+    args = iter(args)
     for a in args:
-        if not a.startswith('--'):
+        if a == '-o':
+            res['output'] = next(args, '')
+            continue
+        if not a.startswith('-'):
             res['input'] = a
             continue
-        key, _, val = a[2:].partition('=')
+        key, _, val = a.lstrip('-').partition('=')
         if key == 'from':
             res['from'] = val
         elif key == 'to':
@@ -270,12 +345,20 @@ def parse_bat(text):
             res['output'] = val
         elif key == 'toc-depth':
             res['toc_depth'] = int(val)
+        elif key == 'shift-heading-level-by':
+            res['shift'] = int(val)
+        elif key in ('split-level', 'epub-chapter-level'):
+            res['split'] = int(val)
+        elif key == 'toc':
+            res['toc_page'] = True
+        elif key == 'epub-title-page':
+            res['title_page'] = val != 'false'
         elif key == 'css':
             res['css'] = val
         elif key == 'epub-cover-image':
             res['cover'] = val
         elif key == 'epub-embed-font':
-            res['fonts'].append(val)
+            res['fonts'].append(glob_unescape(val))
         elif key == 'resource-path':
             res['resource_path'] = val
         elif key == 'verbose':
@@ -283,6 +366,8 @@ def parse_bat(text):
         elif key == 'metadata':
             k, _, v = val.partition('=')
             res['meta']['lang' if k == 'language' else k] = v
+        else:
+            res['extra'].append(a)
     return res
 
 
@@ -340,9 +425,9 @@ def install_pandoc(on_progress, stop=None):
 
 # ---------------------------------------------------------------- 화면 (PySide6)
 
-from PySide6.QtCore import QLibraryInfo, QRectF, QSettings, QSize, Qt, QTimer, QTranslator, QUrl  # noqa: E402
+from PySide6.QtCore import QLibraryInfo, QRectF, QSettings, QSize, QTimer, QTranslator, QUrl  # noqa: E402
 from PySide6.QtGui import (QAction, QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QIcon,  # noqa: E402
-                           QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap)
+                           QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, Qt)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,  # noqa: E402
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow,
                                QMenu, QMessageBox, QProgressBar, QPushButton, QRadioButton, QScrollArea, QSpinBox,
@@ -419,6 +504,9 @@ QFrame#banner[tone="ok"] { background: $ok_soft; border-color: $ok; }
 QFrame#banner[tone="warn"] { background: $warn_soft; border-color: $warn; }
 QFrame#banner[tone="err"] { background: $err_soft; border-color: $err; }
 QFrame#banner[tone="info"] { background: $info_soft; border-color: $info; }
+QLabel#mark { font-size: 16px; font-weight: 800; }
+QLabel#mark[tone="ok"] { color: $ok; } QLabel#mark[tone="warn"] { color: $warn; }
+QLabel#mark[tone="err"] { color: $err; } QLabel#mark[tone="info"] { color: $info; }
 QFrame#radiocard { background: $surface2; border: 1px solid $border; border-radius: 11px; }
 QMenu { background: $surface; border: 1px solid $border; border-radius: 10px; padding: 6px; }
 QMenu::item { padding: 7px 18px; border-radius: 6px; }
@@ -519,10 +607,22 @@ def card():
 
 def label(text='', name=None, wrap=False):
     lb = QLabel(text)
+    lb.setTextFormat(Qt.PlainText)   # 책 이름에 든 <b> 를 태그로 읽지 않게 한다
     if name:
         lb.setObjectName(name)
     lb.setWordWrap(wrap)
     return lb
+
+
+def plain(text):
+    """알림 창에 글자 그대로 보일 글. 창은 태그처럼 보이는 글을 서식으로 읽는다."""
+    return escape(text).replace('\n', '<br>') if Qt.mightBeRichText(text) else text
+
+
+def fit_screen(widget, w, h):
+    """창의 처음 크기. 화면 배율이 높으면 화면보다 크지 않게 줄인다(아래 32 는 제목 줄)."""
+    room = QGuiApplication.primaryScreen().availableSize()
+    widget.resize(min(w, room.width()), min(h, room.height() - 32))
 
 
 def button(text, kind=None, tip=None, slot=None):
@@ -545,12 +645,14 @@ class CoverView(QLabel):
         self.setObjectName('cover')
         self.setAlignment(Qt.AlignCenter)
         self.setFixedWidth(220)
-        self.setMinimumHeight(60)
+        self.setMinimumHeight(100)
         self.setMaximumHeight(320)
         self.image = QImage()
 
-    def sizeHint(self):   # 줄여 그린 그림이 아니라 원래 크기를 바라야 자리가 다시 나면 커진다
-        return QSize(220, 320)
+    def sizeHint(self):   # 그림 크기와 관계없이 남는 자리만큼 커진다
+        return QSize(220, 100)
+
+    minimumSizeHint = sizeHint
 
     def show_image(self, image):
         self.image = image
@@ -570,7 +672,7 @@ class Banner(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 10, 10, 10)
         lay.setSpacing(10)
-        self.icon = label('', 'h2')
+        self.icon = label('', 'mark')
         self.icon.setFixedWidth(20)
         col = QVBoxLayout()
         col.setSpacing(2)
@@ -595,12 +697,13 @@ class Banner(QFrame):
         self.hide()
 
     def show_msg(self, tone, title, text='', actions=(), closable=True):
-        self.setProperty('tone', tone)
-        repolish(self)
+        for w in (self, self.icon):
+            w.setProperty('tone', tone)
+            repolish(w)
         self.icon.setText({'ok': '✓', 'warn': '!', 'err': '!', 'info': 'i'}.get(tone, ''))
-        self.icon.setStyleSheet(f'color:{theme()[tone]}; font-size:16px; font-weight:800;')
         self.title.setText(title)
         self.text.setText(text)
+        self.text.setToolTip(plain(text))   # 빈칸 없는 긴 경로는 줄이 바뀌지 않아 끝이 잘린다
         self.text.setVisible(bool(text))
         while self.actions.count():
             w = self.actions.takeAt(0).widget()
@@ -758,15 +861,16 @@ class UpdateDialog(QDialog):
         asset, stop, q = self.asset, self.stop, self.q
 
         def work():
-            folder = update.work_dir()
+            folder = None
             try:
+                folder = update.work_dir()
                 path = update.download(asset, folder, lambda done, total: q.put(('progress', done, total)), stop.is_set)
-            except update.UpdateError as e:
-                shutil.rmtree(folder, ignore_errors=True)
+                if stop.is_set():   # 다 받은 뒤에 취소한 경우
+                    raise update.Cancelled()
+            except (update.UpdateError, OSError) as e:
+                if folder:
+                    shutil.rmtree(folder, ignore_errors=True)
                 q.put(('fail', str(e)))
-                return
-            if stop.is_set():   # 다 받은 뒤에 취소한 경우
-                shutil.rmtree(folder, ignore_errors=True)
                 return
             q.put(('done', path))
         threading.Thread(target=work, daemon=True).start()
@@ -810,6 +914,10 @@ class UpdateDialog(QDialog):
     def reject(self):
         self.stop.set()   # 받는 중이면 멈춘다. 받던 파일은 받는 쪽에서 지운다
         self.timer.stop()
+        while not self.q.empty():   # 다 받은 것을 알리기 직전에 취소한 경우
+            msg = self.q.get_nowait()
+            if msg[0] == 'done':
+                shutil.rmtree(msg[1].parent, ignore_errors=True)
         super().reject()
 
 
@@ -819,6 +927,7 @@ class App(QMainWindow):
         self.opts = opts
         self.exit_code = 1
         self.result = {'status': 'closed'}
+        self.recorded = False   # 결과를 결과 JSON 에 적었는지
         self.setWindowTitle(APP_TITLE)
         self.setWindowIcon(QIcon(make_icon_pixmap(256)))
         self.setAcceptDrops(True)
@@ -839,6 +948,8 @@ class App(QMainWindow):
         self.fonts = []   # [{'name':..., 'path': Path, 'builtin': bool}]
         self.installing = False
         self.update_checking = False
+        self.update_asked = False   # 자동 확인이 도는 동안 「업데이트 확인」을 눌렀는지
+        self.log_lines = []   # [(글, 종류)]. 테마를 바꾸면 새 색으로 다시 그린다
         self.feedback = None   # 「불편한 점 보내기」 창. 처음 열 때 만든다
 
         self.build_ui()
@@ -875,11 +986,10 @@ class App(QMainWindow):
         tcol = QVBoxLayout()
         tcol.setSpacing(0)
         tcol.addWidget(label(APP_TITLE, 'h1'))
-        tcol.addWidget(label('Markdown·TXT 원고를 내장 글꼴·스타일을 담은 전자책(EPUB)으로 만듭니다', 'sub'))
-        top.addLayout(tcol)
-        top.addStretch()
+        tcol.addWidget(label('Markdown·TXT 원고를 내장 글꼴·스타일을 담은 전자책(EPUB)으로 만듭니다', 'sub', wrap=True))
+        top.addLayout(tcol, 1)
         self.chip = label('pandoc 확인 중…', 'chip')
-        top.addWidget(self.chip)
+        top.addWidget(self.chip, 0, Qt.AlignVCenter)
         top.addWidget(button('불편한 점 보내기', 'ghost', '불편한 점이나 바라는 점을 적어 이 앱의 GitHub 이슈로 등록',
                              self.open_feedback))
         menu_btn = button('도구', 'ghost')
@@ -939,8 +1049,8 @@ class App(QMainWindow):
         if geo:
             self.restoreGeometry(geo)
         else:
-            self.resize(1200, 800)
-        self.setMinimumSize(980, 660)
+            fit_screen(self, 1200, 800)
+        self.setMinimumSize(840, 420)   # 배율이 높은 노트북(1080p 의 200% 는 960×540)에서도 아래 단추가 보이는 크기
 
     def scrolled(self, w):
         s = QScrollArea()
@@ -977,18 +1087,28 @@ class App(QMainWindow):
 
     def set_theme(self, key):
         self.settings.setValue('theme', key)
-        apply_theme(QApplication.instance(), key)
-        self.update_cover_info()
+        self.refresh_theme()
+
+    def refresh_theme(self):
+        apply_theme(QApplication.instance(), self.settings.value('theme', 'system'))
+        lines, self.log_lines = self.log_lines, []
+        self.log.clear()
+        for line in lines:
+            self.write_log(*line)
 
     def book_card(self):
         c = card()
         c.setMinimumWidth(300)
         c.setMaximumWidth(420)
-        v = QVBoxLayout(c)
-        v.setContentsMargins(18, 18, 18, 18)
+        inner = QWidget()
+        outer = QVBoxLayout(c)
+        outer.setContentsMargins(4, 4, 4, 4)
+        outer.addWidget(self.scrolled(inner))   # 알림 띠가 뜬 낮은 창에서도 단추에 닿을 수 있게
+        v = QVBoxLayout(inner)
+        v.setContentsMargins(14, 14, 14, 14)
         v.setSpacing(10)
         self.cover_view = CoverView('커버 이미지를\n이곳으로 끌어다 놓으세요')
-        v.addWidget(self.cover_view, 0, Qt.AlignHCenter)
+        v.addWidget(self.cover_view, 1, Qt.AlignHCenter)
         self.lbl_cover = label('', 'hint', wrap=True)
         self.lbl_cover.setAlignment(Qt.AlignCenter)
         v.addWidget(self.lbl_cover)
@@ -1167,7 +1287,7 @@ class App(QMainWindow):
         v.addWidget(self.log, 1)
         row = QHBoxLayout()
         row.addStretch()
-        row.addWidget(button('지우기', 'ghost', slot=self.log.clear))
+        row.addWidget(button('지우기', 'ghost', slot=self.clear_log))
         v.addLayout(row)
         return w
 
@@ -1179,7 +1299,12 @@ class App(QMainWindow):
         self.book_author.setText(a or ('md·txt 파일을 이 창으로 끌어다 놓아도 됩니다' if not self.v_input.get() else '작가 미상'))
 
     # ---------------- 로그
+    def clear_log(self):
+        self.log_lines.clear()
+        self.log.clear()
+
     def write_log(self, text, tag=None):
+        self.log_lines.append((text, tag))
         t = theme()
         color = {'err': t['err'], 'warn': t['warn'], 'ok': t['ok'], 'dim': t['faint']}.get(tag, t['text'])
         esc = text.rstrip('\n').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('\n', '<br>')
@@ -1187,21 +1312,21 @@ class App(QMainWindow):
 
     def warn_box(self, title, msg):
         self.write_log(f'[경고] {msg}', 'warn')
-        QMessageBox.warning(self, title, msg)
+        QMessageBox.warning(self, title, plain(msg))
 
     def error_box(self, title, msg):
         self.write_log(f'[오류] {msg}', 'err')
-        QMessageBox.critical(self, title, msg)
+        QMessageBox.critical(self, title, plain(msg))
 
     def ask(self, title, msg):
         self.write_log(f'[확인] {msg}', 'warn')
-        if QMessageBox.question(self, title, msg) != QMessageBox.Yes:
+        if QMessageBox.question(self, title, plain(msg)) != QMessageBox.Yes:
             raise UserAbort()
 
     def on_unhandled(self, exc, val, tb):
         detail = ''.join(traceback.format_exception(exc, val, tb))
         self.write_log(detail, 'err')
-        QMessageBox.critical(self, '예상하지 못한 오류', f'{exc.__name__}: {val}\n\n자세한 내용은 기록 탭을 확인하세요.')
+        QMessageBox.critical(self, '예상하지 못한 오류', plain(f'{exc.__name__}: {val}\n\n자세한 내용은 기록 탭을 확인하세요.'))
 
     # ---------------- 업데이트
     def check_update(self, manual=True):
@@ -1210,6 +1335,7 @@ class App(QMainWindow):
         시작할 때의 자동 확인(manual=False)은 새 버전이 있을 때만 창을 띄우고, 그 밖에는 조용히 넘어간다.
         """
         if self.update_checking:
+            self.update_asked = self.update_asked or manual
             return
         self.update_checking = True
         skipped = str(self.settings.value('update_skipped', '') or '')
@@ -1223,6 +1349,11 @@ class App(QMainWindow):
 
     def update_checked(self, release, manual, error):
         self.update_checking = False
+        if self.update_asked and not manual:
+            self.update_asked = False
+            self.check_update(manual=True)
+            return
+        self.update_asked = False
         if release is None:
             if error:
                 self.write_log(f'새 버전을 확인하지 못했습니다: {error}', 'dim')
@@ -1344,15 +1475,21 @@ class App(QMainWindow):
             return
         try:
             open_path(msi)
-            self.write_log(f'설치 프로그램 실행: {msi}. 설치를 마친 뒤 [다시 확인]을 누르세요.')
+            self.write_log(f'설치 프로그램 실행: {msi}. 설치를 마친 뒤 「다시 확인」을 누르세요.')
         except OSError as e:
             self.error_box('실행 실패', f'설치 파일을 실행하지 못했습니다:\n{e}')
 
     def pick_pandoc(self):
         p, _ = QFileDialog.getOpenFileName(self, 'pandoc 실행 파일 선택', '',
                                            'pandoc (pandoc.exe);;실행 파일 (*.exe)' if IS_WIN else '모든 파일 (*)')
-        if p:
-            self.check_pandoc(p)
+        if not p:
+            return
+        try:
+            pandoc_version(p)
+        except (OSError, RuntimeError, IndexError, subprocess.TimeoutExpired) as e:
+            self.error_box('pandoc 이 아님', f'고른 파일을 pandoc 으로 실행하지 못했습니다. 쓰던 것을 그대로 씁니다.\n{p}\n{e}')
+            return
+        self.check_pandoc(p)
 
     # ---------------- 리소스
     def check_builtin_resources(self):
@@ -1428,9 +1565,10 @@ class App(QMainWindow):
             self.set_input(p)
 
     def set_input(self, p):
+        src = Path(p).absolute()   # 변환은 원고 폴더에서 하므로 상대 경로를 그대로 두면 찾지 못한다
+        p = str(src)
         last, self._last_input = self._last_input, p
         self.v_input.set(p)
-        src = Path(p)
         self.v_output.set(str(src.with_suffix('.epub')))
         for name in ('cover.png', 'cover.jpg', 'cover.jpeg'):
             if (src.parent / name).is_file():
@@ -1442,7 +1580,7 @@ class App(QMainWindow):
                 self.v_cover.set('')
                 self.write_log('원고 폴더에 cover 파일이 없어 앞 책의 표지를 비웠습니다.', 'warn')
         if src.suffix.lower() in ('.md', '.markdown'):
-            self.load_meta_from_md(src)
+            self.load_meta_from_md(src, another=last not in (None, p))
         elif src.suffix.lower() == '.txt':
             self.load_meta_from_txt(src)
             md = src.with_suffix('.md')
@@ -1451,13 +1589,17 @@ class App(QMainWindow):
         self.update_book()
         self.result_banner.hide()
 
-    def load_meta_from_md(self, path):
+    def load_meta_from_md(self, path, another=False):
         try:
             text, _ = decode_head(path, 200_000)
         except (OSError, CheckError) as e:
             self.warn_box('메타데이터 읽기 실패', f'{path.name}: {e}')
             return
         meta = read_yaml_meta(text)
+        if not meta and another:
+            self.clear_meta()
+            self.write_log('md 파일에 YAML 메타데이터가 없어 앞 책의 정보를 비웠습니다. 메타데이터 탭에서 제목과 작가를 적으세요.', 'warn')
+            return
         if not meta:
             self.write_log('md 파일에 YAML 메타데이터가 없어 메타데이터 탭의 값을 그대로 사용합니다.', 'dim')
             return
@@ -1471,6 +1613,10 @@ class App(QMainWindow):
         if name:
             self.v_output.set(str(path.parent / name))
 
+    def clear_meta(self):
+        for k, _ in META_FIELDS:
+            self.v_meta[k].set(BAT_DEFAULTS['meta'].get(k, ''))
+
     def load_meta_from_txt(self, path):
         # 앞서 고른 원고의 정보가 섞이지 않도록 txt 기준으로 초기화
         try:
@@ -1478,12 +1624,9 @@ class App(QMainWindow):
         except (OSError, CheckError) as e:
             self.warn_box('파일 읽기 실패', f'{path.name}: {e}')
             return
-        first = text.splitlines()[0].strip() if text.strip() else ''
-        title = first.lstrip('#').strip() if first.startswith('#') else path.stem
-        for k, _ in META_FIELDS:
-            self.v_meta[k].set('')
+        title = txt2md.book_title(text.splitlines(), path.stem)
+        self.clear_meta()
         self.v_meta['title'].set(title)
-        self.v_meta['lang'].set('ko-KR')
         self.write_log(f'txt의 첫 줄에서 제목을 "{title}"(으)로 채웠습니다. 메타데이터 탭에서 작가·출판사 등을 확인하세요.', 'warn')
 
     def pick_output(self):
@@ -1543,10 +1686,13 @@ class App(QMainWindow):
         if not d or not d.is_dir():
             self.error_box('폴더 없음', '출력 폴더가 지정되지 않았거나 존재하지 않습니다.')
             return
+        self.open_result(d)
+
+    def open_result(self, path):
         try:
-            open_path(d)
-        except OSError as e:
-            self.error_box('폴더 열기 실패', str(e))
+            open_path(path)
+        except OSError as e:   # 윈도우에 EPUB 을 여는 프로그램이 없으면 여기로 온다
+            self.error_box('열지 못했습니다', f'{path}\n{e}\n\nEPUB 이면 전자책 뷰어를 설치한 뒤 다시 열어 보세요.')
 
     # ---------------- 끌어다 놓기
     def dragEnterEvent(self, e):
@@ -1607,8 +1753,14 @@ class App(QMainWindow):
         for key, var in (('from', self.v_from), ('to', self.v_to), ('resource_path', self.v_resource)):
             if key in res:
                 var.set(res[key])
-        if 'toc_depth' in res:
-            self.v_toc_depth.set(res['toc_depth'])
+        for key, var in (('toc_depth', self.v_toc_depth), ('split', self.v_split), ('shift', self.v_shift)):
+            if key in res:
+                var.set(res[key])
+        if 'split' in res:   # 이 앱이 저장한 배치 파일. 적히지 않은 옵션은 끈 것이다
+            self.v_shift.set(res.get('shift', 0))
+            self.v_toc_page.set('toc_page' in res)
+            self.v_title_page.set(res.get('title_page', True))
+        self.v_extra.set(join_args(res['extra']))
         self.v_verbose.set(res.get('verbose', False))
         if 'input' in res:
             self._last_input = str(base / res['input'])
@@ -1682,7 +1834,7 @@ class App(QMainWindow):
         extra = self.v_extra.get().strip()
         if extra:
             try:
-                cmd += shlex.split(extra, posix=False)
+                cmd += split_windows_args(extra) if IS_WIN else shlex.split(extra)
             except ValueError as e:
                 raise CheckError(f'추가 인자를 해석할 수 없습니다: {e}')
         return cmd
@@ -1696,7 +1848,7 @@ class App(QMainWindow):
         except CheckError as e:
             self.error_box('명령어 생성 실패', str(e))
             return
-        self.write_log('명령어 미리보기:\n' + subprocess.list2cmdline(cmd), 'dim')
+        self.write_log('명령어 미리보기:\n' + join_args(cmd), 'dim')
 
     def save_bat(self):
         try:
@@ -1722,10 +1874,10 @@ class App(QMainWindow):
         if not p:
             return
         lines = ['@echo off', 'chcp 65001 >nul', 'cls', 'echo 파일 변환중...', '']
-        lines.append(' ^\n  '.join(subprocess.list2cmdline([a]) for a in cmd))
+        lines += ' ^\n  '.join(map(bat_arg, cmd)).split('\n')
         lines += ['', 'echo 변환 완료', 'pause', '']
         try:
-            Path(p).write_text('\r\n'.join(lines), encoding='utf-8')
+            Path(p).write_text('\r\n'.join(lines), encoding='utf-8', newline='')
             self.write_log(f'배치 파일을 저장했습니다: {p}', 'ok')
         except OSError as e:
             self.error_box('배치 파일 저장 실패', str(e))
@@ -1734,17 +1886,17 @@ class App(QMainWindow):
     def prepare(self):
         """모든 입력을 검사하고 (cmd, 출력 경로, 작업 폴더)를 돌려준다."""
         if not self.pandoc_exe:
-            raise CheckError('pandoc이 설치되어 있지 않습니다. 상단의 [pandoc 설치 페이지 열기]로 설치한 뒤 [다시 확인]을 누르세요.')
+            raise CheckError('pandoc이 설치되어 있지 않습니다. 위쪽 띠의 「자동 설치」를 누르거나, 직접 설치한 뒤 「다시 확인」을 누르세요.')
         if self.pandoc_ver < (2, 0):
             raise CheckError('pandoc 버전이 너무 오래되었습니다. 2.0 이상(권장 3.x)을 설치하세요.')
         if not self.pandoc_exe.is_file():
-            raise CheckError(f'pandoc 실행 파일이 사라졌습니다: {self.pandoc_exe}\n[다시 확인]을 누르세요.')
+            raise CheckError(f'pandoc 실행 파일이 사라졌습니다: {self.pandoc_exe}\n「도구」 메뉴의 「pandoc 다시 확인」을 누르세요.')
 
         # 입력
         inp = self.v_input.get().strip()
         if not inp:
             raise CheckError('입력 파일을 지정하세요.')
-        src = Path(inp)
+        src = Path(inp).absolute()
         if not src.exists():
             raise CheckError(f'입력 파일이 없습니다:\n{src}')
         if src.is_dir():
@@ -1759,14 +1911,17 @@ class App(QMainWindow):
             raise CheckError(f'입력 파일을 읽을 수 없습니다: {e}')
         if not data.strip():
             raise CheckError('입력 파일이 비어 있습니다.')
-        text, enc = decode_text(data)
+        raw, enc = decode_text(data)
+        text = txt2md.clean_text(raw)
 
+        md_text = None   # txt 에서 만든 md. 같은 이름의 md 를 헛되이 덮지 않도록 검사를 모두 마친 뒤에 쓴다
+        description = ''
         if src.suffix.lower() == '.txt':
-            src = self.convert_txt(src, text)
+            src, md_text, description = self.convert_txt(src, text)
         else:
-            if enc != 'utf-8-sig':  # utf-8-sig는 BOM 없는 UTF-8도 포함
+            if enc != 'utf-8-sig' or text != raw:  # utf-8-sig는 BOM 없는 UTF-8도 포함
                 # pandoc은 UTF-8만 읽으므로 임시 UTF-8 사본으로 변환
-                self.write_log(f'입력 파일 인코딩이 {enc}입니다. UTF-8 임시 사본으로 변환해 사용합니다.', 'warn')
+                self.write_log(f'UTF-8 이 아니거나({enc}) 책에 넣을 수 없는 제어 글자가 있어, 고친 임시 사본으로 변환합니다.', 'warn')
                 self._src_override = self.tmp() / src.name
                 self._src_override.write_text(text, encoding='utf-8')
             if not re.search(r'^#{1,6}\s+\S', text, re.M):
@@ -1791,7 +1946,7 @@ class App(QMainWindow):
             self.write_log(f'출력 파일 확장자를 .epub으로 맞췄습니다: {dst.name}', 'warn')
         if not dst.is_absolute():
             dst = workdir / dst
-        if dst.resolve() == Path(self.v_input.get()).resolve():
+        if dst.resolve() in (Path(inp).resolve(), src.resolve()):
             raise CheckError('출력 파일이 입력 파일과 같습니다.')
         if not dst.parent.exists():
             self.ask('폴더 없음', f'출력 폴더가 없습니다. 만들까요?\n{dst.parent}')
@@ -1848,10 +2003,10 @@ class App(QMainWindow):
         if not css_src.is_file():
             raise CheckError(f'CSS 파일이 없습니다:\n{css_src}')
         try:
-            css_text, _ = decode_text(css_src.read_bytes())
+            css_text, css_enc = decode_text(css_src.read_bytes())
         except OSError as e:
             raise CheckError(f'CSS 파일을 읽을 수 없습니다: {e}')
-        css_path = self.prepare_css(css_text, css_src)
+        css_path = self.prepare_css(css_text, css_src, css_enc)
 
         # 폰트
         if not self.fonts:
@@ -1912,19 +2067,24 @@ class App(QMainWindow):
 
         pandoc_input = getattr(self, '_src_override', None) or src
         cmd = self.build_cmd(pandoc_input, dst, css_path)
+        if description and not meta['description']:
+            cmd.append(f'--metadata=description={description}')   # md 의 앞머리에서 읽으면 * 와 _ 를 서식으로 본다
+        if md_text is not None:
+            try:
+                txt2md.write_text(src, md_text)
+            except OSError as e:
+                raise CheckError(f'md 파일을 저장할 수 없습니다: {e}')
         return cmd, dst, workdir
 
     def tmp(self):
-        if not self.tmpdir:
+        if not (self.tmpdir and self.tmpdir.is_dir()):   # 며칠 켜 두면 운영체제가 지우기도 한다
             try:
                 self.tmpdir = Path(tempfile.mkdtemp(prefix='epubgui_'))
             except OSError as e:
                 raise CheckError(f'임시 폴더를 만들 수 없습니다: {e}')
         return self.tmpdir
 
-    def prepare_css(self, css_text, css_src):
-        if not self.v_fix_urls.get():
-            return css_src
+    def prepare_css(self, css_text, css_src, enc):
         names = {ft['name'].lower() for ft in self.fonts}
         count = 0
 
@@ -1935,54 +2095,59 @@ class App(QMainWindow):
                 count += 1
                 return f'url({q}../fonts/{Path(ref).name}{q})'
             return m.group(0)
-        fixed = re.sub(r'url\(\s*(["\']?)([^)"\']+\.(?:otf|ttf|woff2?))\1\s*\)', fix, css_text, flags=re.I)
-        if not count:
+        fixed = css_text
+        if self.v_fix_urls.get():
+            fixed = re.sub(r'url\(\s*(["\']?)([^)"\']+\.(?:otf|ttf|woff2?))\1\s*\)', fix, css_text, flags=re.I)
+        if not count and enc == 'utf-8-sig':
             return css_src
         out = self.tmp() / 'style.css'
         out.write_text(fixed, encoding='utf-8')
-        self.write_log(f'CSS 폰트 경로 {count}곳을 ../fonts/ 로 보정했습니다 (원본 CSS는 바꾸지 않음).', 'warn')
+        self.write_log(f'CSS 를 임시 사본에서 고쳐 씁니다 (글꼴 경로 {count}곳 보정, 원래 인코딩 {enc}). 원본 CSS는 바꾸지 않습니다.', 'warn')
         return out
 
     def convert_txt(self, src, text):
+        """(만들 md 의 경로, 그 내용, 소개 글). 파일은 쓰지 않는다."""
         md = src.with_suffix('.md')
         if md.exists():
             self.ask('md 덮어쓰기', f'txt에서 만든 md 파일을 저장할 위치에 같은 이름의 파일이 있습니다. 덮어쓸까요?\n{md}')
         meta = {k: self.v_meta[k].get().strip() for k, _ in META_FIELDS}
-        content, rep = txt2md.convert(text.splitlines(), meta['title'] or src.stem, meta['author'],
+        content, rep = txt2md.convert(text.splitlines(), meta['title'] or txt2md.book_title([], src.stem), meta['author'],
                                       meta['publisher'], meta['date'], meta['rights'])
         if rep['episodes'] == 0:
             self.ask('제목 구조 없음', 'txt에서 권/장/회차 제목을 하나도 찾지 못했습니다.\n목차 없는 EPUB이 만들어집니다. 계속할까요?')
-        try:
-            md.write_text(content, encoding='utf-8', newline='\n')
-        except OSError as e:
-            raise CheckError(f'md 파일을 저장할 수 없습니다: {e}')
         self.write_log(f'txt → md 변환: {md.name} (권 {rep["volumes"]}, 장 {rep["chapters"]}, 회차 {rep["episodes"]}, '
                        f'깨진 줄 제거 {rep["removed_broken"]})', 'ok')
-        return md
+        return md, content, rep['description']
 
     # ---------------- 실행
     def start(self):
         if self.worker and self.worker.is_alive():
             QMessageBox.information(self, '변환 중', '이미 변환이 진행 중입니다.')
             return
+        self.btn_run.setEnabled(False)   # 검사하는 동안 한 번 더 누르면 변환이 두 번 돈다
         self._src_override = None
         self.write_log('─' * 60, 'dim')
         self.set_progress(0, '사전 검사 중…')
         self.result_banner.hide()
-        QApplication.processEvents()
+        self.repaint()
         try:
             cmd, dst, workdir = self.prepare()
         except UserAbort:
+            self.set_running(False)
             self.set_progress(0, '취소됨')
             self.write_log('사용자가 변환을 취소했습니다.', 'dim')
             self.record_result('aborted', message='사전 확인 단계에서 사용자가 취소')
             return
-        except CheckError as e:
+        except Exception as e:
+            if not isinstance(e, CheckError):
+                self.write_log(traceback.format_exc(), 'err')
+            message = str(e) or type(e).__name__
+            self.set_running(False)
             self.set_progress(0, '변환할 수 없음')
-            self.record_result('fail', message=str(e))
-            self.error_box('변환할 수 없습니다', str(e))
+            self.record_result('fail', message=message)
+            self.error_box('변환할 수 없습니다', message)
             return
-        self.write_log('실행: ' + subprocess.list2cmdline(cmd), 'dim')
+        self.write_log('실행: ' + join_args(cmd), 'dim')
         self.cancelled = False
         try:
             self.in_size = Path(cmd[3]).stat().st_size
@@ -1997,6 +2162,13 @@ class App(QMainWindow):
         self.worker.start()
 
     def run_pandoc(self, cmd, dst, workdir, verbose):
+        try:
+            self.convert(cmd, dst, workdir, verbose)
+        except Exception as e:   # 알리지 않고 끝나면 창이 「변환 중…」에 머문다
+            self.proc = None
+            self.msgq.put(('fail', f'예상하지 못한 오류: {str(e) or type(e).__name__}', traceback.format_exc()))
+
+    def convert(self, cmd, dst, workdir, verbose):
         q = self.msgq
         partial = dst.with_name(dst.stem + '.tmp-epubgui.epub')
         cmd = [a.replace(f'--output={dst}', f'--output={partial}') for a in cmd]
@@ -2009,6 +2181,8 @@ class App(QMainWindow):
         except OSError as e:
             q.put(('fail', f'pandoc을 실행할 수 없습니다: {e}', ''))
             return
+        if self.cancelled:   # pandoc 이 뜨기 직전에 취소한 경우
+            self.proc.kill()
         for raw in self.proc.stdout:
             line = raw.decode('utf-8', 'replace').rstrip()
             lines.append(line)
@@ -2039,9 +2213,15 @@ class App(QMainWindow):
                 names = z.namelist()
                 nav = next((n for n in names if n.endswith('nav.xhtml')), None)
                 nav_text = z.read(nav).decode('utf-8', 'replace') if nav else ''
-                toc_part = nav_text.split('epub:type="toc"', 1)[-1].split('</nav>', 1)[0]
-                toc = toc_part.count('<li')
+                if 'epub:type="toc"' in nav_text:
+                    toc = nav_text.split('epub:type="toc"', 1)[1].split('</nav>', 1)[0].count('<li')
+                else:   # epub2 의 목차는 toc.ncx 에 있다
+                    toc = sum(z.read(n).count(b'<navPoint') for n in names if n.endswith('toc.ncx'))
                 fonts = sum(1 for n in names if n.lower().endswith(tuple(FONT_EXTS)))
+            if self.cancelled:   # 결과를 검사하는 동안 취소한 경우. 있던 책을 그대로 둔다
+                self.remove_quiet(partial)
+                q.put(('cancelled',))
+                return
             os.replace(partial, dst)
         except PermissionError:
             self.remove_quiet(partial)
@@ -2101,7 +2281,8 @@ class App(QMainWindow):
                     self.result_banner.show_msg(
                         'ok' if not warns else 'warn', f'EPUB 을 만들었습니다 · {dst.name}',
                         f'크기 {size:.1f}MB · 목차 {toc}항목 · 글꼴 {fonts}개 · {took:.0f}초{note}\n{dst.parent}',
-                        [('EPUB 열기', lambda d=dst: open_path(d), None), ('폴더 열기', lambda d=dst: open_path(d.parent), 'primary')])
+                        [('EPUB 열기', lambda _=False, d=dst: self.open_result(d), None),
+                         ('폴더 열기', lambda _=False, d=dst.parent: self.open_result(d), 'primary')])
                     QApplication.alert(self)
                     if self.opts and self.opts.close_on_done:
                         QTimer.singleShot(1500, self.close)
@@ -2167,13 +2348,13 @@ class App(QMainWindow):
             self.set_progress(89, f'pandoc 변환 중 · 경과 {e:.0f}초 (예상보다 오래 걸리고 있습니다)')
 
     def cancel(self):
-        if self.proc and self.proc.poll() is None:
-            self.cancelled = True
+        self.cancelled = True
+        proc = self.proc   # 작업 스레드가 언제든 비울 수 있다
+        if proc:
             try:
-                self.proc.kill()
+                proc.kill()
             except OSError as e:
                 self.write_log(f'pandoc 종료 실패: {e}', 'err')
-
 
     # ---------------- 명령줄 연동
     def apply_cli(self):
@@ -2203,10 +2384,10 @@ class App(QMainWindow):
     def record_result(self, status, **info):
         self.result = {'status': status, **info}
         self.exit_code = 0 if status == 'done' else 1
+        self.recorded = True
         if self.opts and self.opts.result_json:
             try:
-                Path(self.opts.result_json).write_text(json.dumps(self.result, ensure_ascii=False, indent=2),
-                                                       encoding='utf-8')
+                write_result(self.opts.result_json, self.result)
             except OSError as e:
                 self.write_log(f'결과 JSON을 저장하지 못했습니다: {e}', 'err')
 
@@ -2221,10 +2402,19 @@ class App(QMainWindow):
                 return
             self.cancel()
             self.worker.join(timeout=10)  # 만들던 파일을 지울 시간을 줌
+            self.record_result('cancelled', message='변환 중 창을 닫음')
+        if not self.recorded:   # 지난번 결과가 남아 있으면 이번 결과로 잘못 읽힌다
+            self.record_result('closed', message='변환하지 않고 창을 닫음')
         if self.tmpdir:
             shutil.rmtree(self.tmpdir, ignore_errors=True)
         self.settings.setValue('geometry', self.saveGeometry())
         e.accept()
+
+
+def write_result(path, result):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def parse_args(argv=None):
@@ -2354,7 +2544,7 @@ def main(argv=None):
     instance = single.acquire(single.default_name('txt2epub'))
     if instance is None:
         if args.result_json:
-            Path(args.result_json).write_text(json.dumps({'status': 'busy'}, ensure_ascii=False), encoding='utf-8')
+            write_result(args.result_json, {'status': 'busy'})
         return 1
     app.setApplicationName(APP_TITLE)
     use_korean(app)
@@ -2362,9 +2552,9 @@ def main(argv=None):
     app.setWindowIcon(QIcon(make_icon_pixmap(256)))
     settings = open_settings()
     apply_theme(app, settings.value('theme', 'system'))
-    QGuiApplication.styleHints().colorSchemeChanged.connect(
-        lambda _: settings.value('theme', 'system') == 'system' and apply_theme(app, 'system'))
     w = App(args)
+    QGuiApplication.styleHints().colorSchemeChanged.connect(
+        lambda _: w.settings.value('theme', 'system') == 'system' and w.refresh_theme())
     instance.on_message(lambda _: bring_to_front(w))
     sys.excepthook = lambda *exc: w.on_unhandled(*exc)
     w.show()

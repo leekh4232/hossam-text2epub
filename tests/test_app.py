@@ -4,13 +4,15 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QMimeData, QPointF, Qt
-from PySide6.QtGui import QDropEvent
+from PySide6.QtCore import QEvent, QMimeData, QPointF, Qt
+from PySide6.QtGui import QDropEvent, QMouseEvent
+from PySide6.QtWidgets import QApplication
 
 from conftest import PANDOC, needs_pandoc
 
@@ -97,6 +99,62 @@ def test_glob_escape_keeps_special_characters_literal():
 def test_read_yaml_meta():
     assert app_mod.read_yaml_meta(BOOK) == {"title": "시험 도서", "author": "호쌤", "lang": "ko-KR"}
     assert app_mod.read_yaml_meta("# 제목만 있는 글\n") == {}
+    text = """---
+title: "큰 \\"따옴표\\"" # 주석
+author: '작은 ''따옴표'''
+date: 2026 # 주석
+rights: C#4
+description: |
+  여러 줄 글은
+  pandoc 이 읽는다
+publisher: [가, 나]
+---
+"""
+    assert app_mod.read_yaml_meta(text) == {"title": '큰 "따옴표"', "author": "작은 '따옴표'", "date": "2026", "rights": "C#4"}
+
+
+@pytest.mark.parametrize("head", [b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff\xc0\x00\x11\x08", b"GIF89a"])
+def test_image_size_of_a_truncated_file(tmp_path, head):
+    (tmp_path / "표지.png").write_bytes(head)
+    assert app_mod.image_size(tmp_path / "표지.png") == (None, None, None)
+
+
+ARGS = ["a b", "C:\\책\\style.css", "--x=C:\\끝 폴더\\", "100% & 책", '그는 "말" & <했다> 50%', "^캐럿^", "a&b", "(괄호)",
+        "가;나", "--metadata=title=가", "\\"]
+
+
+def test_batch_arguments_survive_a_round_trip():
+    for arg in ARGS:
+        assert app_mod.split_windows_args(subprocess.list2cmdline([arg, "끝"])) == [arg, "끝"]
+        assert app_mod.split_bat_line(f"pandoc {app_mod.bat_arg(arg)} 끝") == ["pandoc", arg, "끝"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd 로 실제 배치 파일을 돌려 본다")
+def test_batch_arguments_reach_the_program(tmp_path):
+    show = tmp_path / "show.py"
+    show.write_text("import json, sys; print(json.dumps(sys.argv[1:]))", encoding="utf-8")
+    bat = tmp_path / "x.bat"
+    line = " ^\r\n  ".join(map(app_mod.bat_arg, [sys.executable, str(show), *ARGS]))
+    bat.write_text(f"@echo off\r\nchcp 65001 >nul\r\n{line}\r\n", encoding="utf-8", newline="")
+    r = subprocess.run(["cmd", "/c", str(bat)], capture_output=True, encoding="utf-8")
+    assert json.loads(r.stdout) == ARGS, r.stderr
+
+
+def test_parse_bat_reads_windows_paths_and_a_full_program_path():
+    res = app_mod.parse_bat('@echo off\r\n"C:\\내 도구\\pandoc.exe" ^\r\n --css=C:\\책\\style.css ^\r\n "책 1.md" -o 책.epub --toc\r\n')
+    assert (res["css"], res["input"], res["output"], res["toc_page"]) == ("C:\\책\\style.css", "책 1.md", "책.epub", True)
+
+
+def test_newest_pandoc_is_used(tmp_path, monkeypatch):
+    old, new = tmp_path / "옛" / "pandoc", tmp_path / "새" / ("pandoc.exe" if app_mod.IS_WIN else "pandoc")
+    for p in (old, new):
+        p.parent.mkdir()
+        p.write_bytes(b"")
+    monkeypatch.setattr(app_mod.shutil, "which", lambda name: str(old))
+    monkeypatch.setattr(app_mod, "PANDOC_DIR", new.parent)
+    monkeypatch.setattr(app_mod, "pandoc_version",
+                        lambda exe: ((9, 9, 9) if exe == new else (1, 0, 0) if exe == old else (3, 0, 0), ""))
+    assert app_mod.find_pandoc() == new and app_mod.find_pandoc(old) == old  # 직접 지정한 것은 그대로
 
 
 # ------------------------------------------------------------ 창
@@ -128,6 +186,91 @@ def test_selecting_a_book_fills_metadata_and_output_name(window, tmp_path):
     w.set_input(str(md))
     assert (w.v_meta["title"].get(), w.v_meta["author"].get()) == ("시험 도서", "호쌤")
     assert w.v_output.get() == str(tmp_path / "시험 도서ㅣ호쌤.epub")
+
+
+def test_book_without_front_matter_does_not_inherit_the_previous_one(window, tmp_path):
+    second = tmp_path / "둘째.md"
+    second.write_text("# 둘째 책\n\n## 1권\n", encoding="utf-8")
+    w = window()
+    w.v_meta["author"].set("미리 적은 작가")
+    w.set_input(str(second))
+    assert w.v_meta["author"].get() == "미리 적은 작가"  # 첫 원고보다 먼저 적은 것은 둔다
+    w.set_input(str(write_book(tmp_path / "첫 책")))
+    w.set_input(str(second))
+    assert (w.v_meta["title"].get(), w.v_meta["author"].get(), w.v_meta["lang"].get()) == ("", "", "ko-KR")
+
+
+def test_saved_batch_file_brings_the_settings_back(window, tmp_path, monkeypatch):
+    book = write_book(tmp_path / "[소설] 100% & 책")
+    font = shutil.copy(app_mod.RES_DIR / "Crimson-Roman.otf", book.parent / "내 글꼴.otf")
+    bat = tmp_path / "저장.bat"
+    monkeypatch.setattr(app_mod.QFileDialog, "getSaveFileName", lambda *a: (str(bat), ""))
+    w = window()
+    w.set_input(str(book))
+    w.add_fonts([font])
+    w.v_meta["title"].set('"따옴표" & 50%')
+    for var, value in ((w.v_toc_depth, 3), (w.v_split, 2), (w.v_shift, 0), (w.v_toc_page, False), (w.v_title_page, False),
+                       (w.v_extra, "--number-sections")):
+        var.set(value)
+    w.save_bat()
+    assert b"\r\r\n" not in bat.read_bytes()
+    w = window()
+    w.load_bat(str(bat))
+    assert w.v_input.get() == str(book) and w.v_meta["title"].get() == '"따옴표" & 50%'
+    assert [f["name"] for f in w.fonts] == [*app_mod.BAT_DEFAULTS["fonts"], "내 글꼴.otf"]
+    assert (w.v_toc_depth.get(), w.v_split.get(), w.v_shift.get(), w.v_toc_page.get(), w.v_title_page.get(),
+            w.v_extra.get()) == (3, 2, 0, False, False, "--number-sections")
+
+
+def test_quoted_extra_argument_keeps_its_spaces(window):
+    w = window()
+    w.v_extra.set('--lua-filter="내 폴더/a.lua"')
+    assert w.build_cmd("a.md", "a.epub", "a.css")[-1] == "--lua-filter=내 폴더/a.lua"
+
+
+def test_wrong_pandoc_choice_keeps_the_working_one(window, tmp_path, monkeypatch):
+    w = window()
+    w.pandoc_exe = good = Path("좋은 pandoc")
+    (tmp_path / "아무.txt").write_text("x")
+    monkeypatch.setattr(app_mod.QFileDialog, "getOpenFileName", lambda *a: (str(tmp_path / "아무.txt"), ""))
+    w.pick_pandoc()
+    assert w.pandoc_exe == good
+
+
+def test_names_that_look_like_tags_are_shown_as_they_are(window):
+    w = window()
+    w.v_meta["title"].set("<b>굵은</b> 제목")
+    assert w.book_title.text() == "<b>굵은</b> 제목" and w.book_title.textFormat() == Qt.PlainText
+    assert app_mod.plain("a <b>c</b>\nd") == "a &lt;b&gt;c&lt;/b&gt;<br>d" and app_mod.plain("그냥 글\n<제목>") == "그냥 글\n<제목>"
+
+
+def test_log_and_banner_follow_the_theme(window):
+    w = window()
+    w.set_theme("dark")
+    w.write_log("적은 글")
+    dark = w.log.toHtml()
+    w.set_theme("light")
+    text = app_mod.THEMES["light"]["text"]
+    assert text in w.log.toHtml() and text not in dark and w.log.toPlainText().count("적은 글") == 1
+    w.clear_log()
+    w.set_theme("system")
+    assert w.log.toPlainText() == ""
+
+
+def test_window_fits_a_small_scaled_screen(window):
+    w = window()
+    hint = w.minimumSizeHint()
+    assert w.minimumWidth() <= 853 and w.minimumHeight() <= 440  # 1280×720 의 150% 와 1920×1080 의 200%
+    assert hint.width() <= w.minimumWidth() and hint.height() <= w.minimumHeight()
+
+
+def test_opening_the_result_without_a_reader_is_explained(window, monkeypatch, tmp_path):
+    said = []
+    monkeypatch.setattr(app_mod, "open_path", lambda p: (_ for _ in ()).throw(OSError("연결된 프로그램 없음")))
+    w = window()
+    monkeypatch.setattr(w, "error_box", lambda title, text: said.append(text))
+    w.open_result(tmp_path / "책.epub")
+    assert "전자책 뷰어" in said[0]
 
 
 def test_settings_are_kept_away_from_the_users_own(window):
@@ -190,6 +333,7 @@ def test_cover_shrinks_instead_of_covering_the_buttons(window, qapp, tmp_path):
     assert pump(qapp, lambda: view.height() < 320, timeout=5)
     assert view.geometry().bottom() < w.lbl_cover.geometry().top() < pick.geometry().top()
     assert view.pixmap().height() <= view.height()
+    assert pick.parentWidget().height() >= pick.geometry().bottom()  # 자리가 모자라면 굴려서 닿는다
     w.result_banner.hide()
     w.resize(1200, 800)
     assert pump(qapp, lambda: view.height() == 320, timeout=5) and view.pixmap().height() > 200
@@ -224,6 +368,120 @@ def test_txt_without_author_leaves_no_empty_creator(window, qapp, tmp_path):
     with zipfile.ZipFile(w.result["output"]) as z:
         opf = next(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith(".opf"))
     assert "<dc:creator" not in opf
+
+
+def finish(qapp, w):
+    assert pump(qapp, lambda: w.result["status"] != "closed")
+    return w.result
+
+
+def ready(window, book, *argv):
+    """원고를 고르고 바로 변환할 수 있는 창."""
+    w = window(*(argv or ("--result-json", os.devnull)))  # 시작할 때의 업데이트 확인이 섞이지 않게
+    w.check_pandoc()
+    w.set_input(str(book))
+    return w
+
+
+@needs_pandoc
+def test_text_kept_in_description_and_broken_characters_removed(window, qapp, tmp_path):
+    txt = tmp_path / "원고.txt"
+    txt.write_text("# 책\n*별* _밑줄_ 소개\n---\n1장 첫(1)\n본문\x00\x1f 끝\n* * *\n(1) 다음\n", encoding="utf-8")
+    w = ready(window, txt)
+    w.v_meta["author"].set("호쌤")
+    w.start()
+    result = finish(qapp, w)
+    assert result["status"] == "done", result
+    with zipfile.ZipFile(result["output"]) as z:
+        assert "<dc:description>*별* _밑줄_ 소개</dc:description>" in z.read("EPUB/content.opf").decode()
+    assert subprocess.run([sys.executable, "-m", "txt2epub", "check_epub", result["output"]]).returncode == 0
+
+
+@needs_pandoc
+def test_two_quick_clicks_convert_once(window, qapp, tmp_path, monkeypatch):
+    w = ready(window, write_book(tmp_path / "책"))
+    w.show()
+    runs, run = [], w.run_pandoc
+    monkeypatch.setattr(w, "run_pandoc", lambda *a: (runs.append(a), run(*a)))
+    spot = QPointF(10, 10)
+    for kind, down in ((QEvent.MouseButtonPress, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)) * 2:
+        QApplication.postEvent(w.btn_run, QMouseEvent(kind, spot, w.btn_run.mapToGlobal(spot), Qt.LeftButton, down, Qt.NoModifier))
+    assert finish(qapp, w)["status"] == "done"
+    pump(qapp, lambda: False, timeout=0.3)
+    assert len(runs) == 1 and w.btn_run.isEnabled()
+
+
+@needs_pandoc
+def test_unexpected_error_ends_the_conversion(window, qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_mod.zipfile.ZipFile, "testzip", lambda self: (_ for _ in ()).throw(RuntimeError("고장")))
+    w = ready(window, write_book(tmp_path / "책"))
+    w.start()
+    assert "고장" in finish(qapp, w)["message"] and w.btn_run.isEnabled()
+
+
+@needs_pandoc
+def test_cancel_works_before_pandoc_starts_and_while_checking(window, qapp, tmp_path, monkeypatch):
+    book = write_book(tmp_path / "책")
+    old = book.parent / "시험 도서ㅣ호쌤.epub"
+    old.write_bytes(b"old book")
+    w = ready(window, book)
+    w.start()
+    w.cancel()
+    assert finish(qapp, w)["status"] == "cancelled"
+    w.result = {"status": "closed"}
+    monkeypatch.setattr(app_mod.zipfile.ZipFile, "testzip", lambda self: w.cancel())
+    w.start()
+    assert finish(qapp, w)["status"] == "cancelled"
+    assert sorted(p.name for p in book.parent.iterdir()) == ["시험 도서ㅣ호쌤.epub", "책.md"] and old.read_bytes() == b"old book"
+
+
+@needs_pandoc
+def test_md_is_not_overwritten_when_the_conversion_cannot_start(window, tmp_path):
+    txt = tmp_path / "원고.txt"
+    txt.write_text("1장 첫(1)\n\n본문\n", encoding="utf-8")
+    md = tmp_path / "원고.md"
+    md.write_text("손본 글", encoding="utf-8")
+    w = ready(window, txt)
+    (tmp_path / "표지.png").write_bytes(b"\x89PNG\r\n\x1a\n")  # 잘린 그림
+    w.v_cover.set(str(tmp_path / "표지.png"))
+    w.start()
+    assert w.result["status"] == "fail" and "커버" in w.result["message"] and w.btn_run.isEnabled()
+    assert md.read_text(encoding="utf-8") == "손본 글"
+
+
+@needs_pandoc
+def test_relative_paths_and_a_removed_temp_folder(window, qapp, tmp_path, monkeypatch):
+    write_book(tmp_path / "폴더")
+    (tmp_path / "ansi.css").write_bytes("p { margin: 0 } /* 한글 */".encode("cp949"))
+    monkeypatch.chdir(tmp_path)
+    w = ready(window, "폴더/책.md")
+    w.v_output.set("결과.epub")
+    w.v_css_custom.set(str(tmp_path / "ansi.css"))
+    w.v_css_mode.set("custom")
+    shutil.rmtree(w.tmp())  # 며칠 켜 두어 운영체제가 지운 경우
+    w.start()
+    result = finish(qapp, w)
+    assert result["status"] == "done" and Path(result["output"]) == tmp_path / "폴더" / "결과.epub", result
+
+
+@needs_pandoc
+def test_epub2_counts_its_table_of_contents(window, qapp, tmp_path):
+    w = ready(window, write_book(tmp_path / "책"))
+    w.v_to.set("epub2")
+    w.start()
+    result = finish(qapp, w)
+    r = subprocess.run([sys.executable, "-m", "txt2epub", "check_epub", result["output"], "--toc", str(result["toc_items"])])
+    assert r.returncode == 0
+
+
+@pytest.mark.parametrize("before", [None, '{"status": "done"}'])
+def test_closing_the_window_is_recorded(window, tmp_path, before):
+    result = tmp_path / "새 폴더" / "결과.json"
+    if before:
+        result.parent.mkdir()
+        result.write_text(before)  # 지난번 결과를 이번 것으로 읽지 않게 한다
+    window("--input", str(write_book(tmp_path / "책")), "--result-json", str(result)).close()
+    assert json.loads(result.read_text(encoding="utf-8"))["status"] == "closed"
 
 
 def test_build_cmd_uses_builtin_resources_and_defaults(window, tmp_path):
@@ -334,6 +592,29 @@ def test_update_check_failure_is_silent_on_start_and_reported_on_manual_check(wi
     monkeypatch.setattr(update, "find_update", lambda current, skipped, manual: None)
     w.check_update(manual=True)
     assert pump(qapp, lambda: len(shown) == 2, timeout=10) and "가장 새 버전" in shown[1]
+
+
+def test_manual_update_check_during_the_automatic_one_is_answered(window, qapp, monkeypatch):
+    shown, go = [], threading.Event()
+    monkeypatch.setattr(app_mod.QMessageBox, "information", lambda parent, title, text: shown.append(text))
+    monkeypatch.setattr(update, "find_update", lambda *a: go.wait(10) and None)
+    w = window("--input", "없는.md")
+    w.check_update(manual=False)
+    w.check_update(manual=True)
+    go.set()
+    assert pump(qapp, lambda: shown, timeout=10) and "가장 새 버전" in shown[0]
+
+
+@pytest.mark.parametrize("broken", ["work_dir", "download"])
+def test_update_dialog_reports_disk_errors(qapp, monkeypatch, broken):
+    said = []
+    monkeypatch.setattr(update, "install_target", lambda: Path("txt2epub.exe"))
+    monkeypatch.setattr(update, "pick_asset", lambda release: release.assets[0])
+    monkeypatch.setattr(update, broken, lambda *a: (_ for _ in ()).throw(OSError("공간 없음")))
+    monkeypatch.setattr(app_mod.QMessageBox, "warning", lambda parent, title, text: said.append(text))
+    d = app_mod.UpdateDialog(None, RELEASE, "0.1.0")
+    d.start()
+    assert pump(qapp, lambda: said, timeout=10) and "공간 없음" in said[0] and d.btn_go.isEnabled()
 
 
 def test_help_button_opens_manual_page(window, monkeypatch):

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLineEdit, QM
 
 from . import __version__
 from . import feedback as F
-from .app import APP_TITLE, button, card, label
+from .app import APP_TITLE, button, card, fit_screen, label
 from .credential import CredentialError
 
 
@@ -36,7 +36,7 @@ class FeedbackDialog(QDialog):
         super().__init__(parent)
         self._call.connect(self._on_call)
         self.setWindowTitle("불편한 점 보내기")
-        self.resize(620, 560)
+        fit_screen(self, 620, 560)
         self.account = account or F.Account()
         self.about = f"{APP_TITLE} {__version__} · {QSysInfo.prettyProductName()}"
         self.job: F.Job | None = None  # 진행 중인 보내기

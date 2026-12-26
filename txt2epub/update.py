@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -204,7 +205,7 @@ def download(asset: Asset, folder: Path, progress=None, cancelled=None, opener=u
     except UpdateError:
         path.unlink(missing_ok=True)
         raise
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         path.unlink(missing_ok=True)
         raise UpdateError(f"업데이트 파일을 받지 못했습니다.\n{e}") from e
     return path
@@ -237,7 +238,18 @@ def install_target(executable: str | None = None, frozen: bool | None = None,
             return None
     else:
         return None
-    return target if os.access(target.parent, os.W_OK) else None
+    return target if _writable(target.parent) else None
+
+
+def _writable(folder: Path) -> bool:
+    """folder 에 파일을 만들 수 있는지. 윈도우의 os.access 는 폴더 권한을 보지 않아 실제로 만들어 본다."""
+    if not os.access(folder, os.W_OK):
+        return False
+    try:
+        with tempfile.TemporaryFile(dir=folder):
+            return True
+    except OSError:
+        return False
 
 
 def installed_path(target: Path, platform: str | None = None) -> Path:

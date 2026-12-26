@@ -25,8 +25,11 @@ EPUB 목차는 2~3수준(권·장)으로 만든다: --shift-heading-level-by=-1 
        python txt2md.py 입력.txt --analyze      # 변환 없이 제목 패턴 진단
 """
 import argparse
+import codecs
+import os
 import re
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -43,11 +46,13 @@ RE_DASH_CHAPTER = re.compile(
     r'^(서장|종장|외전|\d+장|[일이삼사오육칠팔구십백]+장)(\([^)]*\))?\s*―\s*(.+?)(?:\s*\((\d+)\))?$')   # 형식 C
 RE_HWA = re.compile(r'^(\d+)화\s*[.–—:-]\s*(?:(에필로그)\s*:\s*)?(.+?)(?:\s*\((\d+)\))?$')      # 형식 D
 RE_HWA_NOSEP = re.compile(r'^(\d+)화\s+(?:(에필로그)\s*:\s*)?(.+?)\s*\((\d+)\)$')   # 형식 D (구분 기호 없음, (n) 필수)
-RE_BRACKET = re.compile(r'^\[\s*(\d{2,4})\s*회?\s*\]?\s*(.+?)(?:\s+(\d+))?\.?(?:\s*\[완결\])?$')  # 형식 E
+# 형식 E. 닫는 괄호가 빠진 "[012 제목 1." 도 받되, "[100골드를 획득했습니다.]" 같은 본문은 받지 않는다
+RE_BRACKET = re.compile(r'^\[\s*(\d{2,4})\s*회?\s*(?:\]\s*|\s(?!.*(?<!완결)\]$))(.+?)(?:\s+(\d+))?\.?(?:\s*\[완결\])?$')
 RE_DECOR_RULE = re.compile(r'^[─━]{5,}$')   # 회차 사이 장식선
 # 원고 변환 과정에서 기호가 깨져 '?'만 남은 줄, 연재 잔재 문구
 RE_BROKEN = re.compile(r'^\?$')
 RE_LEFTOVER = re.compile(r'^(\d+화에서 계속|<?『[^』]*\d+권』에서 계속>?|UTF-8)$')
+HEADING_MAX = 80   # 이보다 긴 줄은 제목 모양이어도 본문으로 본다
 SCENE_BREAK = '☆ ☆ ☆'
 SCENE_BREAKS = {SCENE_BREAK, '***', '* * *'}
 
@@ -58,25 +63,37 @@ def is_scene_break(s):
 
 def match_serial(s):
     """형식 B·D·E 회차 줄이면 (에필로그 여부, 장제목, 회차 n 또는 None)."""
+    if len(s) > HEADING_MAX:
+        return None
     # 한글 자판 오타: '(4)' 를 Shift 없이 쳐서 '94)' 가 된 경우 (예: "1246화. 그리고 살기 위해서다!94)")
     if re.match(r'^\d+화', s) and '(' not in s:
         s = re.sub(r'9(\d{1,2})\)$', r'(\1)', s)
     m = RE_NUMBERED.match(s)
-    if m and len(s) <= 80:
+    if m:
         return bool(m.group(2)), m.group(3), int(m.group(4))
     m = RE_HWA.match(s) or RE_HWA_NOSEP.match(s)
-    if m and len(s) <= 80:
+    if m:
         return bool(m.group(2)), m.group(3), (int(m.group(4)) if m.group(4) else None)
     m = RE_BRACKET.match(s)
-    if m and len(s) <= 60:
+    if m:
         return False, m.group(2), (int(m.group(3)) if m.group(3) else None)
     return None
 
 
+def match_chapter(s):
+    """형식 A 의 장 회차 줄 "N장 장제목(n)"."""
+    m = RE_EPISODE.match(s)
+    return m if m and m.group(1) else None
+
+
+def is_volume(s):
+    return len(s) <= HEADING_MAX and bool(RE_VOLUME.match(s) or RE_VOL_EPISODE.match(s))
+
+
 def looks_like_heading(s):
-    return bool(match_serial(s) or RE_VOL_EPISODE.match(s) or RE_DASH_CHAPTER.match(s) or RE_SERIAL_NO.match(s)
-                or RE_VOLUME.match(s) or RE_PROLOGUE.match(s) or RE_EPILOGUE.match(s)
-                or (RE_EPISODE.match(s) and RE_EPISODE.match(s).group(1)))
+    return len(s) <= HEADING_MAX and bool(
+        is_volume(s) or match_serial(s) or RE_DASH_CHAPTER.match(s) or RE_SERIAL_NO.match(s)
+        or RE_PROLOGUE.match(s) or RE_EPILOGUE.match(s) or match_chapter(s))
 
 
 def chapter_key(title):
@@ -88,10 +105,23 @@ def escape_md(line: str) -> str:
     """본문 한 줄을 Markdown 문법으로 해석되지 않도록 이스케이프한다."""
     line = re.sub(r'([\\`*_{}\[\]<>~^$|@&#])', r'\\\1', line)
     # 줄 머리의 목록/인용/구분선 문법
-    line = re.sub(r'^(\d+)([.)])(\s)', r'\1\\\2\3', line)
+    line = re.sub(r'^([0-9A-Za-z]+)([.)])(?=\s|$)', r'\1\\\2', line)   # 1. a) iv.
+    line = re.sub(r'^(\([0-9A-Za-z]+\)(?:\s|$)|:)', r'\\\1', line)   # (1) , 정의 목록의 : , 구역의 :::
     line = re.sub(r'^([-+])(\s|$)', r'\\\1\2', line)
     line = re.sub(r'^(=+|-+)$', lambda m: ''.join('\\' + c for c in m.group(1)), line)
     return line
+
+
+def clean_text(text):
+    """EPUB(XML)에 넣을 수 없는 제어 글자를 뺀다. 하나라도 남으면 그 회차가 뷰어에서 열리지 않는다."""
+    return re.sub(r'[\x00-\x08\x0e-\x1b\x1f\ufffe\uffff]', '', re.sub(r'[\x0b\x0c\x1c-\x1e]', '\n', text))
+
+
+def book_title(lines, default):
+    """첫 글줄이 '# 제목' 이면 그 제목, 아니면 default(파일 이름)."""
+    first = next((s for s in map(str.strip, lines) if s), '')
+    return (first.lstrip('#').strip() if first.startswith('#') and not RE_SERIAL_NO.match(first) else '') or \
+        unicodedata.normalize('NFC', default)   # 맥에서 온 이름은 한글이 자모로 풀려 있을 수 있다
 
 
 def yaml_str(s: str) -> str:
@@ -99,10 +129,12 @@ def yaml_str(s: str) -> str:
 
 
 def convert(lines, title, author, publisher='', date='', rights='', intro_title='작품 소개'):
+    while lines and not lines[0].strip():
+        lines = lines[1:]
     out = []
     section = None      # 마지막에 낸 '##' 제목. 아직 없으면 첫 회차 앞 본문을 작품 소개로 묶는다
     report = {'volumes': 0, 'chapters': 0, 'episodes': 0, 'removed_broken': 0,
-              'removed_leftover': 0, 'removed_markers': 0, 'warnings': []}
+              'removed_leftover': 0, 'removed_markers': 0, 'description': '', 'warnings': []}
 
     def para(text):
         out.append(text)
@@ -117,13 +149,25 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
         out.append('#' * level + ' ' + text)
         out.append('')
 
+    def open_section(text):
+        heading(2, text)
+        report['volumes'] += 1
+
     def open_main():
         """권 줄 없이 장이 먼저 나온 원고. 본편을 열어 장이나 본문이 작품 소개로 묶이지 않게 한다."""
-        nonlocal in_main
         if not report['volumes']:
-            heading(2, '본편')
-            in_main = True
-            report['volumes'] += 1
+            open_section('본편')
+
+    def open_volume(no):
+        nonlocal cur_vol, cur_chapter, in_epilogue, in_letter
+        open_section(f'{no}권')
+        cur_vol, cur_chapter, in_epilogue, in_letter = no, None, False, False
+
+    def open_epilogue():
+        nonlocal in_epilogue
+        if not in_epilogue:
+            open_section('에필로그')
+            in_epilogue = True
 
     def volume_follows():
         """프롤로그나 서장 다음에 나오는 제목이 권인지."""
@@ -136,6 +180,11 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
                 return False
         return False
 
+    def ends_section():
+        """여기부터 다음 권이나 원고 끝까지 회차가 없는지. 그래야 뒤의 글을 작가의 말로 묶을 수 있다."""
+        s = next((s for s in map(str.strip, lines[i:]) if looks_like_heading(s) and not RE_SERIAL_NO.match(s)), None)
+        return s is None or is_volume(s)
+
     i = 0
     n = len(lines)
     # --- 앞부분: '# 제목' 줄과 작품 소개(첫 '---' 전까지) ---
@@ -143,15 +192,15 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
     has_title_line = bool(n and lines[0].lstrip().startswith('#') and not RE_SERIAL_NO.match(lines[0].strip()))
     if has_title_line:
         i = 1
-    while i < n and lines[i].strip() != '---':
+    while i < n and lines[i].strip() != '---' and not looks_like_heading(lines[i].strip()):
         synopsis.append(lines[i].strip())
         i += 1
-    if i >= n:  # 소개 구분선이 없으면 소개 없이 처음부터 본문
+    if i >= n or lines[i].strip() != '---':  # 첫 회차 앞에 소개 구분선이 없으면 소개 없이 처음부터 본문
         synopsis, i = [], (1 if has_title_line else 0)
     else:
         i += 1
 
-    desc = ' '.join(s for s in synopsis if s)
+    desc = report['description'] = ' '.join(s for s in synopsis if s)
     out += ['---', f'title: {yaml_str(title)}']
     if author:   # 빈 값을 적으면 EPUB 에 빈 작가 칸이 들어가 규격 오류가 된다
         out.append(f'author: {yaml_str(author)}')
@@ -178,8 +227,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
 
     cur_chapter = None   # (장번호, 장제목)
     last_ep = 0          # 형식 B: 직전 회차의 (n)
-    in_main = False      # 형식 B: '## 본편' 출력 여부
-    cur_vol = None       # 형식 C: 현재 권
+    cur_vol = None       # 현재 권. 형식 C 는 회차마다 권 번호가 나온다
     in_epilogue = False
     in_letter = False
     prev_kind = None     # 직전에 출력한 단락 종류 (scene 중복 방지)
@@ -198,18 +246,14 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             report['removed_leftover'] += 1
             continue
 
-        if not in_letter:
+        if not in_letter or is_volume(s):
             if RE_SERIAL_NO.match(s):
                 report['removed_markers'] += 1
                 continue
             m = RE_VOL_EPISODE.match(s)
-            if m and len(s) <= 40:
-                vol = int(m.group(1))
-                if vol != cur_vol:
-                    heading(2, f'{vol}권')
-                    report['volumes'] += 1
-                    cur_vol = vol
-                    cur_chapter = None
+            if m and len(s) <= HEADING_MAX:
+                if int(m.group(1)) != cur_vol:
+                    open_volume(int(m.group(1)))
                 report['removed_markers'] += 1
                 prev_kind = 'h'
                 continue
@@ -217,7 +261,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
                 report['removed_markers'] += 1
                 continue
             m = RE_DASH_CHAPTER.match(s)
-            if m and len(s) <= 60:
+            if m and len(s) <= HEADING_MAX:
                 kind, name, no = m.group(1) + (m.group(2) or ''), m.group(3).strip(), m.group(4)
                 key = ('C', kind, name)
                 before_volume = not report['volumes'] and kind.startswith('서장') and volume_follows()
@@ -236,14 +280,10 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             m = match_serial(s)
             if m:
                 is_epi, name, ep_no = m[0], m[1].strip().rstrip('.').strip(), m[2]
-                if is_epi and not in_epilogue:
-                    heading(2, '에필로그')
-                    in_epilogue = True
-                    report['volumes'] += 1
-                elif not is_epi and not in_main and not in_epilogue:
-                    heading(2, '본편')
-                    in_main = True
-                    report['volumes'] += 1
+                if is_epi:
+                    open_epilogue()
+                else:
+                    open_main()
                 key = ('E' if is_epi else 'B', chapter_key(name))
                 if (cur_chapter is None or cur_chapter[:2] != key or ep_no is None
                         or last_ep is None or ep_no != last_ep + 1):
@@ -258,11 +298,8 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
                 continue
 
             if RE_LETTER_RULE.match(s):
-                j = i
-                while j < n and not lines[j].strip():
-                    j += 1
-                if j < n and looks_like_heading(lines[j].strip()):
-                    report['removed_markers'] += 1   # 회차 앞 구분선
+                if not (ends_section() and any(l.strip() for l in lines[i:])):
+                    report['removed_markers'] += 1   # 회차나 장면 사이의 구분선
                     continue
                 heading(2, '작가의 말')
                 in_letter = True
@@ -270,9 +307,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
 
             m = RE_VOLUME.match(s)
             if m:
-                heading(2, f'{int(m.group(1))}권')
-                report['volumes'] += 1
-                cur_chapter = None
+                open_volume(int(m.group(1)))
                 prev_kind = 'h'
                 continue
 
@@ -294,10 +329,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             m = RE_EPILOGUE.match(s)
             if m:
                 name, no = m.group(1).strip(), m.group(2)
-                if not in_epilogue:
-                    heading(2, '에필로그')
-                    in_epilogue = True
-                    report['volumes'] += 1
+                open_epilogue()
                 if cur_chapter != ('E', name):
                     heading(3, escape_md(name))
                     cur_chapter = ('E', name)
@@ -308,8 +340,8 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
                 prev_kind = 'h'
                 continue
 
-            m = RE_EPISODE.match(s)
-            if m and m.group(1) and len(s) <= 60:
+            m = match_chapter(s)
+            if m and len(s) <= HEADING_MAX:
                 ch_no, ch_title, ep_no = int(m.group(1)), m.group(2).strip(), int(m.group(3))
                 open_main()
                 if cur_chapter != (ch_no, ch_title):
@@ -323,9 +355,10 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
 
             m = RE_LETTER.match(s)
             if m:
-                heading(2, '작가의 말')
+                in_letter = ends_section()
+                if in_letter:
+                    heading(2, '작가의 말')
                 para(f'**{m.group(1)}**')
-                in_letter = True
                 continue
 
         if section is None:
@@ -333,7 +366,8 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             prev_kind = 'h'
         if is_scene_break(s):
             if prev_kind not in ('scene', 'h'):
-                mark = re.sub(r'\s+', ' ', s)
+                # 보호하지 않으면 pandoc 이 '* * *' 을 목록으로 읽어 책의 XHTML 이 깨진다
+                mark = escape_md(re.sub(r'\s+', ' ', s))
                 para(f'<p class="scene-break">{mark}</p>')
                 prev_kind = 'scene'
             continue
@@ -346,14 +380,37 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
     return '\n'.join(out).rstrip() + '\n', report
 
 
-def read_text(path):
-    data = Path(path).read_bytes()
-    for enc in ('utf-8-sig', 'cp949', 'utf-16'):
+UNREADABLE = ('인코딩을 판별할 수 없습니다 (UTF-8/CP949/UTF-16 모두 실패). 깨진 글자가 섞였을 수 있습니다. '
+              '메모장이나 텍스트 편집기에서 UTF-8 로 다시 저장해 보세요.')
+
+
+def decode(data):
+    """원고의 (글, 인코딩). 읽을 수 없으면 (None, None).
+
+    UTF-16 은 거의 모든 바이트를 오류 없이 읽는다. 표식(BOM)이나 0 바이트가 있을 때만 시도해야,
+    한 글자가 깨진 UTF-8 원고를 통째로 한자로 바꾸지 않는다.
+    """
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encodings = ['utf-16']
+    else:
+        encodings = ['utf-8-sig', 'cp949'] + (['utf-16'] if b'\0' in data else [])
+    for enc in encodings:
         try:
             return data.decode(enc), enc
         except UnicodeDecodeError:
             continue
-    sys.exit('인코딩을 판별할 수 없습니다 (UTF-8/CP949/UTF-16 모두 실패).')
+    return None, None
+
+
+def write_text(path, text, encoding='utf-8'):
+    """다 쓴 뒤에 바꿔 끼운다. 쓰다가 실패해도 그 자리에 있던 파일은 그대로 남는다."""
+    part = path.with_name(path.name + '.part')
+    try:
+        part.write_text(text, encoding=encoding, newline='\n')
+        os.replace(part, path)
+    except OSError:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def analyze(lines):
@@ -366,18 +423,17 @@ def analyze(lines):
         s = raw.strip()
         if not s:
             continue
-        m = RE_EPISODE.match(s)
         if RE_SERIAL_NO.match(s):
             serial += 1
-        elif RE_VOL_EPISODE.match(s) and len(s) <= 40:
+        elif RE_VOL_EPISODE.match(s) and len(s) <= HEADING_MAX:
             found['권·화 표시(형식 C)'].append((no, s))
-        elif RE_DASH_CHAPTER.match(s) and len(s) <= 60:
+        elif RE_DASH_CHAPTER.match(s) and len(s) <= HEADING_MAX:
             found['대시 장(형식 C)'].append((no, s))
-        elif RE_NUMBERED.match(s) and len(s) <= 80:
+        elif RE_NUMBERED.match(s) and len(s) <= HEADING_MAX:
             found['번호 회차(형식 B)'].append((no, s))
-        elif (RE_HWA.match(s) or RE_HWA_NOSEP.match(s)) and len(s) <= 80:
+        elif (RE_HWA.match(s) or RE_HWA_NOSEP.match(s)) and len(s) <= HEADING_MAX:
             found['N화 회차(형식 D)'].append((no, s))
-        elif RE_BRACKET.match(s) and len(s) <= 60:
+        elif RE_BRACKET.match(s) and len(s) <= HEADING_MAX:
             found['[NNN] 회차(형식 E)'].append((no, s))
         elif RE_VOLUME.match(s):
             found['권'].append((no, s))
@@ -385,7 +441,7 @@ def analyze(lines):
             found['프롤로그'].append((no, s))
         elif RE_EPILOGUE.match(s):
             found['에필로그'].append((no, s))
-        elif m and m.group(1) and len(s) <= 60:
+        elif match_chapter(s) and len(s) <= HEADING_MAX:
             found['장 회차'].append((no, s))
         elif RE_LETTER.match(s) or RE_LETTER_RULE.match(s):
             found['작가의 말'].append((no, s))
@@ -431,19 +487,23 @@ def main():
     src = Path(a.input)
     if not src.is_file():
         sys.exit(f'입력 파일이 없습니다: {src}')
-    text, enc = read_text(src)
-    lines = text.splitlines()
+    text, enc = decode(src.read_bytes())
+    if text is None:
+        sys.exit(UNREADABLE)
+    lines = clean_text(text).splitlines()
     if a.analyze:
         print(f'인코딩: {enc}, {len(lines):,}줄')
         sys.exit(analyze(lines))
 
-    title = a.title
-    if not title:
-        first = lines[0].strip() if lines else ''
-        title = first.lstrip('#').strip() if first.startswith('#') else src.stem
-    md, rep = convert(lines, title, a.author, a.publisher, a.date, a.rights, a.intro_title)
     dst = Path(a.output) if a.output else src.with_suffix('.md')
-    dst.write_text(md, encoding='utf-8', newline='\n')
+    if dst.exists() and dst.samefile(src):
+        sys.exit(f'출력 파일이 입력 파일과 같습니다. 원고를 덮어쓰지 않도록 다른 이름을 주세요: {dst}')
+    title = a.title or book_title(lines, src.stem)
+    md, rep = convert(lines, title, a.author, a.publisher, a.date, a.rights, a.intro_title)
+    try:
+        write_text(dst, md)
+    except OSError as e:
+        sys.exit(f'파일을 저장하지 못했습니다: {dst}\n{e.strerror}')
     print(f'{dst}: 도서명 "{title}", 2수준(권·본편·에필로그) {rep["volumes"]}, 장 {rep["chapters"]}, 회차 {rep["episodes"]}, '
           f'깨진 줄 제거 {rep["removed_broken"]}, 잔재 문구 제거 {rep["removed_leftover"]}, '
           f'연재 표시 줄 제거 {rep["removed_markers"]}')
