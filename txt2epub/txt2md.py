@@ -17,8 +17,7 @@
   D. "N화. 장제목 (n)" / "N화 – 장제목(n)" / "N화. 장제목"
   E. "[NNN] 장제목 n." / "[NNN] 장제목"
      D·E 는 B 와 같이 ## 본편 / ## 에필로그 → ### 장 → #### 회차 로 만든다. (n)이 없는 회차는 ### 장만 만든다.
-  A·C 원고가 권 줄 없이 장이나 프롤로그로 시작하면 그 앞에 ## 본편 을 넣는다. 프롤로그 바로 뒤가 권이면 ## 프롤로그 로 둔다.
-  앞에 소개가 있으면 권 앞의 서장도 ## 로 둔다.
+  A·C 원고가 권 줄 없이 장이나 프롤로그로 시작하면 그 앞에 ## 본편 을 넣는다. 권 바로 앞의 프롤로그와 서장은 ## 로 둔다.
   첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 두고, 그 뒤에 권 줄 없이 나오는 장은 ## 본편 아래에 둔다.
 EPUB 목차는 2~3수준(권·장)으로 만든다: --shift-heading-level-by=-1 --toc-depth=2
 
@@ -127,11 +126,11 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             report['volumes'] += 1
 
     def volume_follows():
-        """프롤로그나 서장 다음에 나오는 제목이 권인지. 소개가 없는 원고는 프롤로그 바로 뒤의 'N권' 줄만 본다."""
+        """프롤로그나 서장 다음에 나오는 제목이 권인지."""
         for s in map(str.strip, lines[i:]):
-            if RE_VOLUME.match(s) or (section and RE_VOL_EPISODE.match(s)):
+            if RE_VOLUME.match(s) or RE_VOL_EPISODE.match(s):
                 return True
-            if RE_PROLOGUE.match(s) or (section and (s.startswith('서장') or RE_SERIAL_NO.match(s))):
+            if RE_PROLOGUE.match(s) or s.startswith('서장') or RE_SERIAL_NO.match(s):
                 continue
             if looks_like_heading(s):
                 return False
@@ -221,7 +220,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             if m and len(s) <= 60:
                 kind, name, no = m.group(1) + (m.group(2) or ''), m.group(3).strip(), m.group(4)
                 key = ('C', kind, name)
-                before_volume = section and not report['volumes'] and kind.startswith('서장') and volume_follows()
+                before_volume = not report['volumes'] and kind.startswith('서장') and volume_follows()
                 if not before_volume:
                     open_main()
                 if cur_chapter != key:
