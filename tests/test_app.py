@@ -226,7 +226,7 @@ def test_help_button_opens_manual_page(window, monkeypatch):
     monkeypatch.setattr(app_mod.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
     w = window()
     next(b for b in w.findChildren(app_mod.QPushButton) if b.text() == "도움말").click()
-    assert opened == ["https://txt2epub.hossam.kr/manual.html"]
+    assert opened == ["https://hossam.kr/apps/hossam-text2epub/manual.html"]
 
 
 def test_update_dialog_offers_release_page_when_run_from_source(qapp, monkeypatch):

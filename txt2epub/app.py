@@ -40,7 +40,7 @@ from . import __version__, single, txt2md, update
 
 APP_TITLE = 'Hossam Text2Epub'
 PANDOC_INSTALL_URL = 'https://pandoc.org/installing.html'
-MANUAL_URL = 'https://txt2epub.hossam.kr/manual.html'
+MANUAL_URL = 'https://hossam.kr/apps/hossam-text2epub/manual.html'
 RES_DIR = Path(__file__).resolve().parent / 'resources'
 PANDOC_DIR = update.CONFIG_DIR / 'bin'   # 자동 설치한 pandoc 위치
 # 이 프로그램이 text-to-epub 스킬 안에 있던 때 자동 설치한 pandoc 도 찾아 쓴다
