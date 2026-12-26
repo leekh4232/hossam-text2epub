@@ -199,6 +199,7 @@ def test_finished_pandoc_install_is_announced(window, qapp, monkeypatch):
     monkeypatch.setattr(app_mod, "find_pandoc", lambda custom=None: Path("pandoc"))
     monkeypatch.setattr(app_mod, "pandoc_version", lambda exe: ((3, 1, 0), "3.1"))
     w = window("--input", "없는.md")
+    assert pump(qapp, lambda: w.pandoc_exe, timeout=5)  # 창을 열 때의 확인이 끝난 뒤에 설치를 시작한 것처럼
     w.installing = True
     w.msgq.put(("dl_done", True, "pandoc"))
     assert pump(qapp, lambda: not w.installing, timeout=5)
