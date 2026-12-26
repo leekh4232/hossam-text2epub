@@ -376,22 +376,20 @@ def parse_bat(text):
 def install_pandoc(on_progress, stop=None):
     """GitHub 의 pandoc 최신 배포판(zip)에서 실행 파일만 PANDOC_DIR 에 받는다. 받은 경로를 돌려준다."""
     import urllib.request
-    req = urllib.request.Request('https://api.github.com/repos/jgm/pandoc/releases/latest', headers=UA)
-    with update.urlopen(req, timeout=30) as r:
-        rel = json.load(r)
     if IS_WIN:
         want = 'windows-x86_64.zip'
     elif IS_MAC:
         want = ('arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64') + '-macOS.zip'
     else:
         raise RuntimeError('이 운영체제는 자동 설치를 지원하지 않습니다. 패키지 관리자로 pandoc 을 설치하세요.')
-    asset = next((a for a in rel['assets'] if a['name'].endswith(want)), None)
-    if not asset:
-        raise RuntimeError(f'pandoc {rel.get("tag_name")} 배포판에서 {want} 파일을 찾지 못했습니다.')
+    tag = update.latest_tag('jgm/pandoc')
+    if tag is None:
+        raise RuntimeError('pandoc 의 최신 배포판을 찾지 못했습니다.')
+    name = f'pandoc-{tag}-{want}'
     work = Path(tempfile.mkdtemp(prefix='pandoc_dl_'))
     try:
-        z = work / asset['name']
-        req = urllib.request.Request(asset['browser_download_url'], headers=UA)
+        z = work / name
+        req = urllib.request.Request(f'https://github.com/jgm/pandoc/releases/download/{tag}/{name}', headers=UA)
         with update.urlopen(req, timeout=60) as r, open(z, 'wb') as f:
             total = int(r.headers.get('content-length') or 0)
             done = 0
@@ -404,7 +402,7 @@ def install_pandoc(on_progress, stop=None):
                 f.write(chunk)
                 done += len(chunk)
                 if total:
-                    on_progress(f'pandoc {rel["tag_name"]} 받는 중 {done * 100 // total}% ({done / 1e6:.0f}/{total / 1e6:.0f}MB)',
+                    on_progress(f'pandoc {tag} 받는 중 {done * 100 // total}% ({done / 1e6:.0f}/{total / 1e6:.0f}MB)',
                                 done * 100 // total)
         exe_name = 'pandoc.exe' if IS_WIN else 'pandoc'
         with zipfile.ZipFile(z) as zf:
@@ -795,7 +793,7 @@ class UpdateDialog(QDialog):
 
         notes = QTextBrowser()
         notes.setOpenExternalLinks(True)
-        notes.setMarkdown(release.notes or '릴리스 노트가 없습니다.')
+        notes.setMarkdown(release.notes or f'바뀐 점은 릴리스 페이지에서 볼 수 있습니다.\n\n<{release.page}>')
         self.note = label(self.how(), 'sub', wrap=True)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
@@ -832,7 +830,7 @@ class UpdateDialog(QDialog):
         if not update.is_frozen():
             return '소스로 실행 중이어서 자동으로 바꾸지 않습니다. 릴리스 페이지에서 받거나 저장소를 pull 해서 올리세요.'
         if self.asset is None:
-            return '이 릴리스에는 이 컴퓨터에 맞는 파일이 없습니다. 릴리스 페이지에서 확인하세요.'
+            return '이 컴퓨터에 맞는 파일을 확인하지 못해 자동으로 바꾸지 않습니다. 릴리스 페이지에서 받으세요.'
         return ('프로그램이 있는 위치에 쓸 수 없어 자동으로 바꾸지 못합니다. 릴리스 페이지에서 직접 받으세요. '
                 '(macOS 는 앱을 응용 프로그램 폴더로 옮긴 뒤 다시 열면 자동으로 바꿀 수 있습니다.)')
 
@@ -2489,8 +2487,7 @@ def selftest(out):
         ok = ok and korean
         lines.append(f'resources: {sorted(p.name for p in RES_DIR.iterdir())}')
         try:   # 실제 릴리스를 읽어 본다. 네트워크가 없어 실패해도 점검 결과에는 영향이 없다
-            rel = update.fetch_latest()
-            lines.append(f'update: 최신 릴리스 {rel.version if rel else "없음"} · 지금 {__version__}')
+            lines.append(f'update: 최신 릴리스 {update.latest_tag() or "없음"} · 지금 {__version__}')
         except update.UpdateError as e:
             lines.append(f'update: 확인 실패 ({str(e).splitlines()[0]}) · 지금 {__version__}')
         w.close()

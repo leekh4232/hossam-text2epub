@@ -1,6 +1,7 @@
 """자동 업데이트: 버전 비교, 릴리스 응답 해석, 첨부 파일 고르기, 건너뛴 버전, 받기, 보조 스크립트."""
 import hashlib
 import http.client
+import http.server
 import io
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.error
 import zipfile
 from pathlib import Path, PureWindowsPath
@@ -35,8 +37,22 @@ def release_json(tag="v0.2.0", **extra):
     return data
 
 
-def getter(data):
-    return lambda url: json.dumps(data).encode()
+def getter(data, sums=None):
+    """가짜 GitHub. data 가 None 이면 api.github.com 이 조회 한도(403)로 막힌 것이고, sums 는 <파일>.sha256 의 내용이다."""
+    def get(url):
+        if url.startswith(U.API_URL):
+            if data is None:
+                raise urllib.error.HTTPError(url, 403, "rate limit", None, None)
+            return json.dumps(data).encode()
+        name = url.rsplit("/", 1)[1].removesuffix(".sha256")
+        if name not in (sums or {}):
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return f"{sums[name]}  {name}\n".encode()
+    return get
+
+
+def latest(tag="v0.2.0"):
+    return lambda url: f"https://github.com/{U.REPO}/releases/tag/{tag}"
 
 
 # ------------------------------------------------------------ 버전
@@ -114,20 +130,53 @@ def test_asset_and_app_names_match_the_build():
     assert f'"TXT2EPUB_EXE_NAME", "{U.APP_NAME}"' in spec and 'name=f"{name}.app"' in spec
 
 
-def test_fetch_latest_no_release_and_network_errors():
-    def not_found(url):
-        raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+def test_latest_tag_follows_redirects_to_the_end(monkeypatch):
+    """저장소 이름이 바뀌면 한 번 더 넘겨준다."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            hop = {"/latest": "/renamed", "/renamed": "/releases/tag/v0.2.0"}.get(self.path)
+            self.send_response(302 if hop else 200)
+            if hop:
+                self.send_header("Location", hop)
+            self.end_headers()
+        do_GET = do_HEAD
 
+        def log_message(self, *a):
+            pass
+
+    monkeypatch.undo()  # conftest 의 네트워크 차단을 풀고 이 컴퓨터의 가짜 서버에만 닿는다
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        assert U._final_url(base + "/latest") == base + "/releases/tag/v0.2.0"
+        server.shutdown()
+
+
+def test_latest_tag_no_release_and_errors():
     def limited(url):
         raise urllib.error.HTTPError(url, 403, "rate limit", None, None)
 
     def offline(url):
         raise urllib.error.URLError("no network")
 
-    assert U.fetch_latest(not_found) is None
-    for bad in (limited, offline, lambda url: b"<html>"):
+    assert U.latest_tag("jgm/pandoc", lambda url: "https://github.com/jgm/pandoc/releases/tag/3.15") == "3.15"
+    assert U.latest_tag(resolve=lambda url: f"https://github.com/{U.REPO}/releases") is None
+    for bad in (limited, offline, lambda url: "https://github.com/login"):
         with pytest.raises(U.UpdateError):
-            U.fetch_latest(bad)
+            U.latest_tag(resolve=bad)
+
+
+def test_update_is_found_and_checked_while_the_api_is_limited():
+    r = U.read_release("v0.2.0", getter(None, {WIN: "c" * 64}), "win32")
+    assert (r.version, r.notes, r.page) == ("0.2.0", "", f"https://github.com/{U.REPO}/releases/tag/v0.2.0")
+    assert r.assets == (U.Asset(WIN, BASE + WIN, 0, "c" * 64),)
+
+
+def test_file_without_a_checksum_is_not_offered():
+    """.sha256 이 없는 판은 API 의 해시를 쓰고, 그것도 없으면 릴리스 페이지로 안내한다."""
+    assert U.read_release("v0.2.0", getter(release_json()), "darwin").assets[0].sha256 == "a" * 64
+    assert U.read_release("v0.2.0", getter(release_json()), "win32").assets == ()
+    assert U.read_release("v0.2.0", getter(None), "darwin").assets == ()
 
 
 def test_no_network_is_an_update_error_not_a_crash():
@@ -140,16 +189,20 @@ def test_no_network_is_an_update_error_not_a_crash():
 
 
 def test_find_update_only_when_newer():
-    assert U.find_update("0.1.0", get=getter(release_json())).version == "0.2.0"
-    assert U.find_update("0.2.0", get=getter(release_json())) is None
-    assert U.find_update("0.3.0", get=getter(release_json())) is None
+    def no_api(url):
+        raise AssertionError("같거나 옛 판이면 더 묻지 않는다")
+
+    assert U.find_update("0.1.0", get=getter(release_json()), resolve=latest()).version == "0.2.0"
+    assert U.find_update("0.2.0", get=no_api, resolve=latest()) is None
+    assert U.find_update("0.3.0", get=no_api, resolve=latest()) is None
 
 
 def test_skipped_version_is_quiet_on_start_but_shown_on_manual_check():
-    assert U.find_update("0.1.0", skipped="0.2.0", get=getter(release_json())) is None
-    assert U.find_update("0.1.0", skipped="0.2.0", manual=True, get=getter(release_json())).version == "0.2.0"
+    get = getter(None)
+    assert U.find_update("0.1.0", skipped="0.2.0", get=get, resolve=latest()) is None
+    assert U.find_update("0.1.0", skipped="0.2.0", manual=True, get=get, resolve=latest()).version == "0.2.0"
     # 건너뛴 것보다 더 새 버전이 나오면 다시 알린다
-    assert U.find_update("0.1.0", skipped="0.2.0", get=getter(release_json("v0.3.0"))).version == "0.3.0"
+    assert U.find_update("0.1.0", skipped="0.2.0", get=get, resolve=latest("v0.3.0")).version == "0.3.0"
 
 
 # ------------------------------------------------------------ 받기와 확인

@@ -1,6 +1,7 @@
 """EPUB 변환기 창: 명령줄 인자 호환, pandoc 명령 구성, 실제 변환, 업데이트 확인 시점."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -669,3 +670,26 @@ def test_update_dialog_refuses_to_restart_during_conversion(qapp, monkeypatch):
     d = app_mod.UpdateDialog(None, RELEASE, "0.1.0", busy=lambda: True)
     d.start()
     assert said and "변환이 진행 중" in said[0] and not d.timer.isActive()
+
+
+def test_pandoc_is_downloaded_without_the_github_api(tmp_path, monkeypatch):
+    """api.github.com 의 조회 한도와 상관없이, 태그로 만든 주소에서 바로 받는다."""
+    import io
+    import zipfile
+    exe = 'pandoc.exe' if app_mod.IS_WIN else 'pandoc'
+    body = io.BytesIO()
+    with zipfile.ZipFile(body, 'w') as z:
+        z.writestr(f'pandoc-3.15/{exe}', 'x')
+    urls = []
+
+    class Response(io.BytesIO):
+        headers = {'content-length': str(len(body.getvalue()))}
+
+    monkeypatch.setattr(app_mod.update, 'latest_tag', lambda repo: '3.15')
+    monkeypatch.setattr(app_mod.update, 'urlopen', lambda req, timeout: urls.append(req.full_url) or Response(body.getvalue()))
+    monkeypatch.setattr(app_mod, 'PANDOC_DIR', tmp_path / 'bin')
+    monkeypatch.setattr(app_mod, 'pandoc_version', lambda p: '3.15')
+    monkeypatch.setattr(app_mod, 'IS_MAC', not app_mod.IS_WIN)
+    assert app_mod.install_pandoc(lambda *a: None).read_bytes() == b'x'
+    assert re.fullmatch(r'https://github\.com/jgm/pandoc/releases/download/3\.15/pandoc-3\.15-'
+                        r'(windows-x86_64|arm64-macOS|x86_64-macOS)\.zip', urls[0]) and len(urls) == 1

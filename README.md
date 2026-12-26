@@ -301,6 +301,14 @@ python tools/check_build.py
 - `tools/check_build.py` 는 빌드한 프로그램을 실제로 실행해 자체 점검, 명령줄 변환, 원고 도구를 확인합니다.
 - 경로에 대괄호(`[`, `]`)가 들어 있는 폴더에서 빌드하면 실행할 때 `No module named '_pyi_rth_utils'` 오류가 납니다. 대괄호가 없는 경로로 복사해 빌드하세요.
 - `v` 로 시작하는 태그를 push 하면 GitHub Actions 의 `build` 워크플로가 두 OS 에서 테스트·빌드·점검을 한 뒤 결과를 릴리스에 첨부합니다. Actions 화면에서 수동으로 실행하면 빌드만 확인합니다.
+- 릴리스를 낼 때마다 자동 업데이트가 받는 두 파일의 `.sha256` 을 손으로 만들어 붙입니다. 워크플로는 아직 이 파일을 만들지 않습니다. 앱은 받은 파일을 이 해시로 확인하고, 없으면 `api.github.com` 이 알려 주는 해시를 씁니다. 그때 조회 한도(인터넷 주소마다 시간당 60번)에 막히면 스스로 바꾸지 못하고 릴리스 페이지로 안내합니다.
+
+```sh
+gh release download vX.Y.Z -p 'Hossam-Text2Epub-*'
+for f in Hossam-Text2Epub-macos-arm64.zip Hossam-Text2Epub-windows-x64.exe; do shasum -a 256 "$f" > "$f.sha256"; done
+gh release upload vX.Y.Z Hossam-Text2Epub-*.sha256
+```
+
 - 자동 업데이트는 릴리스의 태그(`vX.Y.Z`)를 `txt2epub/__init__.py` 의 `__version__` 과 비교하고, 첨부 파일을 `Hossam-Text2Epub-macos-arm64.zip`, `Hossam-Text2Epub-windows-x64.exe` 라는 이름으로 찾습니다. 받은 앱은 원래 있던 폴더에 `Hossam Text2Epub.app` · `Hossam Text2Epub.exe` 라는 이름으로 놓습니다. v0.1.3 까지의 판은 옛 이름 `txt2epub-macos-arm64.zip`, `txt2epub-windows-x64.exe` 만 찾으므로 워크플로가 같은 판을 옛 이름(맥은 `txt2epub.app` 으로 따로 빌드)으로도 첨부합니다. 릴리스를 낼 때는 `__version__` 과 `pyproject.toml` 의 버전을 태그와 같게 올리고, 첨부 파일 이름은 바꾸지 않습니다. 태그와 버전이 다르면 워크플로가 실패합니다.
 
 ```sh

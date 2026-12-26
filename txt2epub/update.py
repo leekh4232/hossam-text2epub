@@ -20,15 +20,17 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import truststore
 
 REPO = "leekh4232/hossam-text2epub"
-API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+# 로그인하지 않은 api.github.com 은 인터넷 주소마다 시간당 60번뿐이다. 바뀐 점을 읽을 때만 쓴다
+API_URL = f"https://api.github.com/repos/{REPO}/releases/tags/"
 PAGE_URL = f"https://github.com/{REPO}/releases/latest"
 _DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
 # .github/workflows/build.yml 이 릴리스에 붙이는 파일 이름과 같아야 한다.
@@ -56,7 +58,7 @@ class Asset:
     name: str
     url: str
     size: int
-    sha256: str = ""  # GitHub 이 알려 줄 때만 있다
+    sha256: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,20 +121,55 @@ def _http_get(url: str) -> bytes:
         return r.read()
 
 
-def fetch_latest(get=_http_get) -> Release | None:
-    """가장 새 릴리스. 릴리스가 하나도 없으면 None, 네트워크 오류는 UpdateError."""
+def _final_url(url: str) -> str:
+    """넘겨주는 주소를 끝까지 따라간 주소."""
+    req = urllib.request.Request(url, headers={"User-Agent": "txt2epub"}, method="HEAD")
+    with urlopen(req, timeout=15) as r:
+        return r.geturl()
+
+
+def latest_tag(repo: str = REPO, resolve=_final_url) -> str | None:
+    """가장 새 릴리스의 태그. 릴리스가 하나도 없으면 None, 알아내지 못하면 UpdateError.
+
+    releases/latest 가 넘겨주는 주소에서 읽으므로 api.github.com 의 조회 한도와 상관없다.
+    """
     try:
-        raw = get(API_URL)
+        url = resolve(f"https://github.com/{repo}/releases/latest")
     except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
         raise UpdateError(f"GitHub 이 요청을 받지 않았습니다 (HTTP {e.code}).") from e
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise UpdateError(f"GitHub 에 연결하지 못했습니다.\n{e}") from e
+    m = re.fullmatch(r"https://github\.com/[^/]+/[^/]+/releases(?:/tag/([^/?#]+))?/?", url)
+    if not m:
+        raise UpdateError(f"가장 새 버전을 확인할 수 없습니다.\n{url}")
+    return m[1] and urllib.parse.unquote(m[1])
+
+
+def read_release(tag: str, get=_http_get, platform: str | None = None) -> Release | None:
+    """태그의 바뀐 점과, 이 OS 에서 받을 파일. 태그가 vX.Y.Z 꼴이 아니면 None.
+
+    파일은 릴리스의 <파일>.sha256 으로 확인한다. 그 파일이 없는 판은 api.github.com 이 알려 주는 해시를 쓰고,
+    둘 다 없으면 받을 파일을 비워 두어 릴리스 페이지로 안내하게 한다.
+    """
+    version = parse_version(tag)
+    if version is None:
+        return None
     try:
-        return parse_release(json.loads(raw))
-    except ValueError as e:
-        raise UpdateError("GitHub 의 응답을 읽지 못했습니다.") from e
+        release = parse_release(json.loads(get(API_URL + tag)))
+    except (OSError, ValueError, http.client.HTTPException):
+        release = None
+    release = release or Release(".".join(map(str, version)), "", f"https://github.com/{REPO}/releases/tag/{tag}")
+    asset = pick_asset(release, platform)
+    name = ASSET_NAMES.get(platform or sys.platform)
+    if name:
+        url = f"{_DOWNLOAD_PREFIX}{tag}/{name}"
+        try:
+            m = re.match(r"[0-9a-fA-F]{64}\b", get(url + ".sha256").decode("ascii"))
+        except (OSError, ValueError, http.client.HTTPException):
+            m = None
+        if m:
+            asset = Asset(name, url, asset.size if asset else 0, m[0])
+    return replace(release, assets=(asset,) if asset and asset.sha256 else ())
 
 
 def pick_asset(release: Release, platform: str | None = None) -> Asset | None:
@@ -141,18 +178,19 @@ def pick_asset(release: Release, platform: str | None = None) -> Asset | None:
     return next((a for a in release.assets if a.name == name), None)
 
 
-def find_update(current: str, skipped: str = "", manual: bool = False, get=_http_get) -> Release | None:
+def find_update(current: str, skipped: str = "", manual: bool = False, get=_http_get,
+                resolve=_final_url) -> Release | None:
     """current 보다 새 릴리스가 있으면 돌려준다.
 
     「이 버전 건너뛰기」로 넘긴 버전(skipped)은 시작할 때의 자동 확인에서는 알리지 않는다.
     메뉴에서 직접 확인했을 때(manual)는 건너뛴 버전도 알린다.
     """
-    release = fetch_latest(get)
-    if release is None or not is_newer(release.version, current):
+    tag = latest_tag(resolve=resolve)
+    if tag is None or not is_newer(tag, current):
         return None
-    if not manual and release.version == skipped:
+    if not manual and tag.removeprefix("v") == skipped:
         return None
-    return release
+    return read_release(tag, get)
 
 
 # ------------------------------------------------------------ 받기
