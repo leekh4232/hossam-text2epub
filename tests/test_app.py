@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPointF, Qt
-from PySide6.QtGui import QDropEvent, QMouseEvent
+from PySide6.QtGui import QDropEvent, QFontDatabase, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from conftest import PANDOC, needs_pandoc
@@ -259,6 +259,10 @@ def test_log_and_banner_follow_the_theme(window):
 
 def test_window_fits_a_small_scaled_screen(window):
     w = window()
+    # 한글 글꼴이 없는 빌드 서버에서는 대체 글자가 넓게 나오므로, 프로그램에 든 글꼴로 잰다
+    font = QFontDatabase.addApplicationFont(str(app_mod.RES_DIR / "Pretendard-Medium.otf"))
+    w.setStyleSheet(f'* {{ font-family: "{QFontDatabase.applicationFontFamilies(font)[0]}"; }}')
+    w.ensurePolished()
     hint = w.minimumSizeHint()
     assert w.minimumWidth() <= 853 and w.minimumHeight() <= 440  # 1280×720 의 150% 와 1920×1080 의 200%
     assert hint.width() <= w.minimumWidth() and hint.height() <= w.minimumHeight()
