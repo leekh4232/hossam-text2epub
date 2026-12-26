@@ -304,11 +304,12 @@ def test_update_check_runs_on_plain_start_only(window, qapp, monkeypatch, tmp_pa
     assert (quiet, False) not in calls
 
 
-def test_old_exes_are_removed_unless_the_last_update_failed(window, qapp, monkeypatch, tmp_path):
+def test_update_leftovers_are_cleaned_unless_the_last_update_failed(window, qapp, monkeypatch, tmp_path):
     cleaned, shown = [], []
     monkeypatch.setattr(app_mod, "IS_WIN", True)
-    monkeypatch.setattr(update, "install_target", lambda: tmp_path / "Hossam Text2Epub.exe")
-    monkeypatch.setattr(update, "remove_old_exes", cleaned.append)
+    exe = tmp_path / "Hossam Text2Epub.exe"
+    monkeypatch.setattr(update, "install_target", lambda: exe)
+    monkeypatch.setattr(update, "clean_up", cleaned.append)
     monkeypatch.setattr(app_mod.App, "warn_box", lambda self, title, text: shown.append(title))
     w = window("--input", "없는.md")  # 명령줄 작업에서는 저절로 불리지 않는다
     monkeypatch.setattr(update, "take_error", lambda: "교체 실패")
@@ -316,7 +317,7 @@ def test_old_exes_are_removed_unless_the_last_update_failed(window, qapp, monkey
     assert shown == ["업데이트 실패"] and not cleaned
     monkeypatch.setattr(update, "take_error", lambda: "")
     w.finish_update()
-    assert pump(qapp, lambda: cleaned == [tmp_path], timeout=5)
+    assert pump(qapp, lambda: cleaned == [exe], timeout=5)
 
 
 def test_update_check_failure_is_silent_on_start_and_reported_on_manual_check(window, qapp, monkeypatch):

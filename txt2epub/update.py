@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -276,6 +277,44 @@ def remove_old_exes(folder: Path, tries: int = 12, wait: float = 5.0) -> None:
                 pass
 
 
+def _dacl(path: Path) -> str:
+    """윈도우 파일의 접근 권한 목록을 SDDL 글로 읽는다. 읽지 못하면 빈 문자열."""
+    advapi32, kernel32 = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32")
+    descriptor, text = ctypes.c_void_p(), ctypes.c_wchar_p()
+    file_object, dacl_only = 1, 4  # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+    if advapi32.GetNamedSecurityInfoW(ctypes.c_wchar_p(str(path)), file_object, dacl_only, None, None, None, None,
+                                      ctypes.byref(descriptor)):
+        return ""
+    advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, dacl_only, ctypes.byref(text), None)
+    value = text.value or ""
+    kernel32.LocalFree(text)
+    kernel32.LocalFree(descriptor)
+    return value
+
+
+def is_private_dacl(sddl: str) -> bool:
+    """mkdtemp 폴더의 권한 그대로인지. 소유자(OW)·시스템(SY)·관리자(BA)에게만 모든 권한을 준 꼴이다."""
+    return sddl.count("(") == 3 and set(re.findall(r"\(A;\w*;FA;;;(\w+)\)", sddl)) == {"OW", "SY", "BA"}
+
+
+def inherit_permissions(exe: Path) -> None:
+    """업데이트가 임시 폴더의 좁은 권한을 남긴 실행 파일이면, 놓인 폴더의 권한을 물려받게 한다.
+
+    0.2.7 까지의 업데이트를 거친 exe 는 같은 컴퓨터의 다른 계정이 실행하지 못했다.
+    사용자가 따로 정한 권한은 건드리지 않는다.
+    """
+    if is_private_dacl(_dacl(exe)):
+        icacls = Path(os.environ["SystemRoot"], "System32", "icacls.exe")
+        subprocess.run([str(icacls), str(exe), "/reset", "/Q"], creationflags=subprocess.CREATE_NO_WINDOW,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def clean_up(exe: Path) -> None:
+    """앞 버전의 윈도우 업데이트가 남긴 것(좁은 권한, 옛 실행 파일)을 바로잡는다."""
+    inherit_permissions(exe)
+    remove_old_exes(exe.parent)
+
+
 def _sh(value) -> str:
     return "'" + str(value).replace("'", "'\\''") + "'"
 
@@ -378,6 +417,8 @@ try {{
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $err) | Out-Null
     Set-Content -LiteralPath $err -Value $_.Exception.Message -Encoding UTF8
 }}
+# 옮긴 파일에는 임시 폴더의 좁은 권한이 남아 다른 계정이 실행하지 못한다. 놓인 폴더의 권한을 물려받게 한다
+if ($replaced) {{ & "$env:SystemRoot\\System32\\icacls.exe" $dest /reset /Q | Out-Null }}
 {'Start-Process -FilePath $run' if relaunch else ''}
 # 한 파일로 묶은 프로그램은 바깥 프로세스가 임시 폴더를 치우느라 더 늦게 끝난다. 그동안 옮길 수는 있어도 지울 수는 없다
 for ($i = 0; $replaced -and $i -lt 60 -and (Test-Path -LiteralPath $old); $i++) {{

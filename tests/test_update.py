@@ -276,6 +276,18 @@ def test_remove_old_exes_retries_while_the_file_is_in_use(tmp_path, monkeypatch)
     assert calls == [old] * 3 and not old.exists()
 
 
+@pytest.mark.parametrize("sddl, private", [
+    ("D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)", True),
+    ("D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;OW)", True),
+    ("D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)", False),
+    ("D:P(D;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)", False),
+    ("D:P(A;;FA;;;S-1-5-21-1-2-3-1001)(A;;FA;;;SY)(A;;FA;;;BA)", False),  # 사용자가 자기 계정만 남긴 경우
+    ("", False),
+])
+def test_is_private_dacl(sddl, private):
+    assert U.is_private_dacl(sddl) is private
+
+
 # ------------------------------------------------------------ 보조 스크립트
 
 
@@ -295,7 +307,7 @@ def test_windows_script_waits_replaces_restores_and_relaunches():
     order = [s.index(x) for x in ("Get-Process -Id", "Move-Item -LiteralPath $exe -Destination $old",
                                   "Move-Item -LiteralPath $new -Destination $dest",
                                   "Move-Item -LiteralPath $old -Destination $exe", "Set-Content -LiteralPath $err",
-                                  "Start-Process -FilePath $run", "for ($i = 0; $replaced")]
+                                  "icacls.exe\" $dest /reset", "Start-Process -FilePath $run", "for ($i = 0; $replaced")]
     assert order == sorted(order)
     assert "Start-Process" not in U.windows_script(Path("a.exe"), Path("b.exe"), 1, Path("e"), relaunch=False)
 
@@ -372,6 +384,51 @@ def test_windows_script_removes_old_exe_that_is_still_running(tmp_path):
         outer.wait()
     assert U.installed_path(installed, "win32").read_bytes() == b"MZ new"
     assert not Path(f"{installed}.old").exists()
+
+
+def icacls(path: Path, *args: str) -> None:
+    subprocess.run(["icacls", str(path), *args], check=True, stdout=subprocess.DEVNULL)
+
+
+@pytest.fixture
+def shared_folder(tmp_path) -> Path:
+    """다른 계정(Users)도 읽고 실행할 수 있는 폴더."""
+    folder = tmp_path / "shared"
+    folder.mkdir()
+    icacls(folder, "/grant", "*S-1-5-32-545:(OI)(CI)RX")
+    return folder
+
+
+@win_only
+def test_windows_script_gives_the_new_exe_the_permissions_of_its_folder(shared_folder):
+    installed = shared_folder / "Hossam Text2Epub.exe"
+    installed.write_bytes(b"MZ old")
+    inherited = U._dacl(installed)
+    new = U.work_dir() / WIN
+    new.write_bytes(b"MZ new")
+    p = U.start_install(installed, new, pid=ended_pid(), platform="win32", relaunch=False)
+    assert p.wait(timeout=120) == 0
+    assert installed.read_bytes() == b"MZ new"
+    assert ";;;BU)" in inherited and U._dacl(installed) == inherited
+
+
+@win_only
+def test_inherit_permissions_fixes_only_what_old_updates_left(shared_folder):
+    plain, moved, chosen = (shared_folder / f"{name}.exe" for name in ("plain", "moved", "chosen"))
+    plain.write_bytes(b"MZ")
+    new = U.work_dir() / WIN
+    new.write_bytes(b"MZ")
+    # 0.2.7 까지의 스크립트처럼 옮기기만 한다
+    subprocess.run(["powershell", "-NoProfile", "-Command", f"Move-Item -LiteralPath '{new}' -Destination '{moved}'"],
+                   check=True)
+    assert U.is_private_dacl(U._dacl(moved))
+    chosen.write_bytes(b"MZ")
+    icacls(chosen, "/inheritance:r", "/grant", "*S-1-5-32-544:F")
+    before = U._dacl(chosen)
+    for exe in (plain, moved, chosen):
+        U.inherit_permissions(exe)
+    assert U._dacl(moved) == U._dacl(plain) and ";;;BU)" in U._dacl(moved)
+    assert U._dacl(chosen) == before
 
 
 @win_only
