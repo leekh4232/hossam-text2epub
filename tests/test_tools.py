@@ -176,6 +176,12 @@ def test_convert_escapes_markdown_in_body():
     assert r"\*별표\*와 \[괄호\]와 \#샵" in md and r"1\. 숫자로 시작하는 문장" in md
 
 
+def test_unexpected_tool_error_is_printed_and_ends(monkeypatch, capsys):
+    from txt2epub import __main__ as entry
+    monkeypatch.setattr(txt2md, "main", lambda: 1 / 0)
+    assert entry.main(["txt2md", "원고.txt"]) == 1 and "ZeroDivisionError" in capsys.readouterr().err
+
+
 def test_txt2md_command_analyze_and_convert(tmp_path):
     src = tmp_path / "원고.txt"
     src.write_text(MANUSCRIPT, encoding="cp949")  # 옛 인코딩 원고도 읽는다

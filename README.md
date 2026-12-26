@@ -106,7 +106,7 @@ scoop install hossam/hossam-text2epub
 
 - 맥 업데이트: 앱 안의 자동 업데이트
 - 맥 삭제: `brew uninstall --cask hossam-text2epub`
-- 윈도우 업데이트: 앱을 완전히 끝낸 뒤 `scoop update`, `scoop update hossam-text2epub` 실행. 앱 안의 자동 업데이트도 가능
+- 윈도우 업데이트: 앱을 완전히 끝낸 뒤 `scoop update`, `scoop update hossam-text2epub` 실행. 앱 안의 자동 업데이트도 가능. 앱 안에서 업데이트하면 `scoop list`에는 다음 `scoop update` 때까지 이전 버전으로 표시
 - 윈도우 삭제: `scoop uninstall hossam-text2epub`
 
 지우기 전에 앱을 끝냄. 설정은 지워지지 않음

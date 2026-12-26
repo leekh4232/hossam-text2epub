@@ -4,6 +4,7 @@
 그 밖에는 EPUB 변환기 창을 띄운다. 파이썬이 없는 컴퓨터에서도 실행 파일 하나로 세 도구를 쓸 수 있게 하려는 것이다.
 """
 import sys
+import traceback
 
 
 def main(argv=None):
@@ -17,7 +18,11 @@ def main(argv=None):
             except (AttributeError, ValueError):
                 pass
         sys.argv = [argv[0]] + argv[1:]
-        return tool.main()
+        try:
+            return tool.main()
+        except Exception:   # 그대로 두면 윈도우 실행 파일은 오류 창을 띄우고 닫을 때까지 끝나지 않는다
+            traceback.print_exc()
+            return 1
     from .app import main as gui_main
     return gui_main(argv)
 
