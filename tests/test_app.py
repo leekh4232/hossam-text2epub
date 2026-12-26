@@ -1,5 +1,6 @@
 """EPUB 변환기 창: 명령줄 인자 호환, pandoc 명령 구성, 실제 변환, 업데이트 확인 시점."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QMimeData, QPointF, Qt
+from PySide6.QtGui import QDropEvent
 
 from conftest import PANDOC, needs_pandoc
 
@@ -125,6 +128,101 @@ def test_selecting_a_book_fills_metadata_and_output_name(window, tmp_path):
     w.set_input(str(md))
     assert (w.v_meta["title"].get(), w.v_meta["author"].get()) == ("시험 도서", "호쌤")
     assert w.v_output.get() == str(tmp_path / "시험 도서ㅣ호쌤.epub")
+
+
+def test_settings_are_kept_away_from_the_users_own(window):
+    """테스트가 이 컴퓨터에서 쓰는 앱의 설정을 덮어쓴 적이 있다."""
+    w = window()
+    assert Path(w.settings.fileName()) == Path(os.environ["TXT2EPUB_SETTINGS"])
+    w.close()
+    w.settings.sync()
+    assert Path(os.environ["TXT2EPUB_SETTINGS"]).is_file()
+
+
+def write_book(folder, name="책.md", cover=False):
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(BOOK, encoding="utf-8")
+    if cover:
+        assert app_mod.make_icon_pixmap(64).save(str(folder / "cover.png"))
+    return folder / name
+
+
+def test_cover_of_the_previous_book_is_cleared(window, tmp_path):
+    first = write_book(tmp_path / "첫 책", cover=True)
+    second = write_book(tmp_path / "둘째 책")
+    w = window()
+    w.set_input(str(first))
+    assert w.v_cover.get() == str(first.parent / "cover.png")
+    w.set_input(str(second))
+    assert w.v_cover.get() == ""
+
+
+def test_cover_chosen_for_this_book_is_kept(window, tmp_path):
+    book, cover = write_book(tmp_path / "책"), str(tmp_path / "고른 표지.png")
+    app_mod.make_icon_pixmap(64).save(cover)
+    w = window()
+    w.v_cover.set(cover)
+    w.set_input(str(book))  # 첫 원고보다 먼저 고른 표지
+    assert w.v_cover.get() == cover
+    w.set_input(str(write_book(book.parent, "책.txt")))  # 같은 원고의 txt 와 md 를 오갈 때
+    assert w.v_cover.get() == cover
+
+
+def test_cover_dropped_together_with_a_new_book_is_kept(window, tmp_path):
+    cover = tmp_path / "표지.png"
+    app_mod.make_icon_pixmap(64).save(str(cover))
+    w = window()
+    w.set_input(str(write_book(tmp_path / "첫 책", cover=True)))
+    data = QMimeData()
+    data.setUrls([app_mod.QUrl.fromLocalFile(str(p)) for p in (cover, write_book(tmp_path / "둘째 책"))])
+    w.dropEvent(QDropEvent(QPointF(5, 5), Qt.CopyAction, data, Qt.LeftButton, Qt.NoModifier))
+    assert (Path(w.v_input.get()).parent.name, Path(w.v_cover.get())) == ("둘째 책", cover)
+
+
+def test_cover_shrinks_instead_of_covering_the_buttons(window, qapp, tmp_path):
+    w = window("--input", str(write_book(tmp_path / "책", cover=True)))  # 시작할 때의 업데이트 확인이 섞이지 않게
+    w.set_input(w.opts.input)
+    w.show()
+    w.resize(w.minimumSize())
+    w.result_banner.show_msg("ok", "EPUB 을 만들었습니다", "크기\n폴더", [("폴더 열기", lambda: None, "primary")])
+    pick = next(b for b in w.findChildren(app_mod.QPushButton) if b.text() == "커버 고르기")
+    view = w.cover_view
+    assert pump(qapp, lambda: view.height() < 320, timeout=5)
+    assert view.geometry().bottom() < w.lbl_cover.geometry().top() < pick.geometry().top()
+    assert view.pixmap().height() <= view.height()
+    w.result_banner.hide()
+    w.resize(1200, 800)
+    assert pump(qapp, lambda: view.height() == 320, timeout=5) and view.pixmap().height() > 200
+
+
+def test_finished_pandoc_install_is_announced(window, qapp, monkeypatch):
+    monkeypatch.setattr(app_mod, "find_pandoc", lambda custom=None: Path("pandoc"))
+    monkeypatch.setattr(app_mod, "pandoc_version", lambda exe: ((3, 1, 0), "3.1"))
+    w = window("--input", "없는.md")
+    w.installing = True
+    w.msgq.put(("dl_done", True, "pandoc"))
+    assert pump(qapp, lambda: not w.installing, timeout=5)
+    assert not w.pandoc_banner.isHidden() and w.pandoc_banner.title.text() == "pandoc 을 받았습니다"
+
+
+def test_message_box_buttons_are_korean(qapp):
+    assert app_mod.use_korean(qapp)
+    box = app_mod.QMessageBox()
+    texts = [box.addButton(getattr(app_mod.QMessageBox, name)).text() for name in ("Yes", "No", "Cancel")]
+    assert texts == (["예", "아니요", "취소"] if app_mod.IS_MAC else ["예(&Y)", "아니요(&N)", "취소"])
+    assert app_mod.QApplication.translate("없는 갈래", "Hello") == "Hello"  # 번역이 없으면 원문 그대로
+
+
+@needs_pandoc
+def test_txt_without_author_leaves_no_empty_creator(window, qapp, tmp_path):
+    txt = tmp_path / "원고.txt"
+    txt.write_text("1권\n\n1장 첫 만남(1)\n\n비가 그쳤다.\n", encoding="utf-8")
+    w = window("--input", str(txt), "--auto")
+    assert pump(qapp, lambda: w.result.get("status") != "closed")
+    assert w.result["status"] == "done", w.result
+    with zipfile.ZipFile(w.result["output"]) as z:
+        opf = next(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith(".opf"))
+    assert "<dc:creator" not in opf
 
 
 def test_build_cmd_uses_builtin_resources_and_defaults(window, tmp_path):

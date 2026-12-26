@@ -32,6 +32,8 @@ if sys.platform == "darwin":
         icon=str(icon),
         info_plist={"NSHighResolutionCapable": True, "CFBundleName": "Hossam Text2Epub",
                     "CFBundleDisplayName": "Hossam Text2Epub",
+                    # 파일 창의 단추(열기·저장)를 한국어로 나오게 한다
+                    "CFBundleDevelopmentRegion": "ko", "CFBundleLocalizations": ["ko"],
                     "LSApplicationCategoryType": "public.app-category.productivity"},
     )
 else:

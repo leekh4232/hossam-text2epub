@@ -52,6 +52,27 @@ def test_convert_builds_heading_structure():
     assert '<p class="scene-break">☆ ☆ ☆</p>' in md
 
 
+@pytest.mark.parametrize("text, expected", [
+    ("1장 첫(1)\n가\n2장 둘(1)\n나", ["## 본편", "### 1장 첫", "#### 첫 (1)", "### 2장 둘", "#### 둘 (1)"]),
+    ("프롤로그(1)\n가\n1장 첫(1)\n나", ["## 본편", "### 프롤로그", "#### 프롤로그 (1)", "### 1장 첫", "#### 첫 (1)"]),
+    ("프롤로그(1)\n가\n프롤로그(2)\n나\n1권\n1장 첫(1)\n다",
+     ["## 프롤로그", "#### 프롤로그 (1)", "#### 프롤로그 (2)", "## 1권", "### 1장 첫", "#### 첫 (1)"]),
+    ("서장 ― 처음\n가\n1장 ― 첫 (1)\n나", ["## 본편", "### 서장 처음", "### 1장 첫", "#### 첫 (1)"]),
+    # 앞 본문이나 소개가 있는 원고는 전과 같다
+    ("머리글\n1장 첫(1)\n가", ["## 작품 소개", "### 1장 첫", "#### 첫 (1)"]),
+    ("소개\n---\n1권\n1장 첫(1)\n가", ["## 작품 소개", "## 1권", "### 1장 첫", "#### 첫 (1)"]),
+])
+def test_convert_without_a_leading_volume_line(text, expected):
+    """권 줄 없이 장이나 프롤로그로 시작해도 본문이 「작품 소개」 아래로 들어가지 않는다."""
+    md, _ = txt2md.convert(text.splitlines(), "책", "호쌤")
+    assert [line for line in md.splitlines() if line.startswith("#")] == ["# 책", *expected]
+
+
+def test_convert_omits_missing_author():
+    md, _ = txt2md.convert(MANUSCRIPT.splitlines(), "책", "")
+    assert "author" not in md
+
+
 def test_convert_escapes_markdown_in_body():
     md, _ = txt2md.convert(["1장 시험(1)", "*별표*와 [괄호]와 #샵", "1. 숫자로 시작하는 문장"], "책", "")
     assert r"\*별표\*와 \[괄호\]와 \#샵" in md and r"1\. 숫자로 시작하는 문장" in md

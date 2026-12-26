@@ -340,7 +340,7 @@ def install_pandoc(on_progress, stop=None):
 
 # ---------------------------------------------------------------- 화면 (PySide6)
 
-from PySide6.QtCore import QRectF, QSettings, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QLibraryInfo, QRectF, QSettings, QSize, Qt, QTimer, QTranslator, QUrl  # noqa: E402
 from PySide6.QtGui import (QAction, QBrush, QColor, QDesktopServices, QFont, QGuiApplication, QIcon,  # noqa: E402
                            QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,  # noqa: E402
@@ -430,6 +430,31 @@ QCheckBox { spacing: 8px; }
 """)
 
 
+def open_settings():
+    """창 크기·테마·업데이트 설정. 시험과 점검은 TXT2EPUB_SETTINGS 에 ini 파일을 주어 사용자의 실제 설정과 나눈다.
+
+    QSettings.setDefaultFormat·setPath 로는 나눌 수 없다. 조직·앱 이름을 주는 생성자는 늘 운영체제의 실제 설정을 쓴다.
+    """
+    path = os.environ.get('TXT2EPUB_SETTINGS')
+    return QSettings(path, QSettings.IniFormat) if path else QSettings('hossam', 'txt2epub')
+
+
+class KoreanTranslator(QTranslator):
+    """맥에서는 「예(&Y)」의 단축키 표시를 뗀다. 윈도우의 관례라 맥 창에는 나오지 않는 글자다."""
+
+    def translate(self, *args):
+        text = super().translate(*args)
+        if IS_MAC:
+            text = re.sub(r'\(&\w\)', '', text)
+        return text or None   # 빈 문자열을 주면 번역이 없는 글자가 원문 대신 빈칸으로 나온다
+
+
+def use_korean(app):
+    """확인 창 단추(예·아니요)처럼 Qt 가 넣는 글자를 한국어로 바꾼다. 번역을 찾았으면 True."""
+    tr = KoreanTranslator(app)
+    return tr.load('qtbase_ko', QLibraryInfo.path(QLibraryInfo.TranslationsPath)) and app.installTranslator(tr)
+
+
 def apply_theme(app, mode):
     dark = (QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark) if mode == 'system' else mode == 'dark'
     t = THEMES['dark' if dark else 'light']
@@ -510,6 +535,32 @@ def button(text, kind=None, tip=None, slot=None):
         b.clicked.connect(slot)
     b.setCursor(Qt.PointingHandCursor)
     return b
+
+
+class CoverView(QLabel):
+    """표지 미리보기. 창이 낮아 자리가 모자라면 아래 단추를 덮지 않고 줄어든다."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.setObjectName('cover')
+        self.setAlignment(Qt.AlignCenter)
+        self.setFixedWidth(220)
+        self.setMinimumHeight(60)
+        self.setMaximumHeight(320)
+        self.image = QImage()
+
+    def sizeHint(self):   # 줄여 그린 그림이 아니라 원래 크기를 바라야 자리가 다시 나면 커진다
+        return QSize(220, 320)
+
+    def show_image(self, image):
+        self.image = image
+        self.setPixmap(QPixmap() if image.isNull() else QPixmap.fromImage(image).scaled(
+            self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not self.image.isNull():
+            self.show_image(self.image)
 
 
 class Banner(QFrame):
@@ -771,7 +822,7 @@ class App(QMainWindow):
         self.setWindowTitle(APP_TITLE)
         self.setWindowIcon(QIcon(make_icon_pixmap(256)))
         self.setAcceptDrops(True)
-        self.settings = QSettings('hossam', 'txt2epub')
+        self.settings = open_settings()
 
         self.pandoc_exe = None
         self.pandoc_ver = None
@@ -784,6 +835,7 @@ class App(QMainWindow):
         self.t0 = 0.0
         self.expected = 1.0
         self.in_size = 0
+        self._last_input = None   # 마지막에 고른 원고
         self.fonts = []   # [{'name':..., 'path': Path, 'builtin': bool}]
         self.installing = False
         self.update_checking = False
@@ -935,10 +987,7 @@ class App(QMainWindow):
         v = QVBoxLayout(c)
         v.setContentsMargins(18, 18, 18, 18)
         v.setSpacing(10)
-        self.cover_view = QLabel('커버 이미지를\n이곳으로 끌어다 놓으세요')
-        self.cover_view.setObjectName('cover')
-        self.cover_view.setAlignment(Qt.AlignCenter)
-        self.cover_view.setFixedSize(220, 320)
+        self.cover_view = CoverView('커버 이미지를\n이곳으로 끌어다 놓으세요')
         v.addWidget(self.cover_view, 0, Qt.AlignHCenter)
         self.lbl_cover = label('', 'hint', wrap=True)
         self.lbl_cover.setAlignment(Qt.AlignCenter)
@@ -1373,11 +1422,11 @@ class App(QMainWindow):
 
     def on_input_typed(self):
         p = self.v_input.get().strip()
-        if p and Path(p).is_file() and p != getattr(self, '_last_input', None):
+        if p and Path(p).is_file() and p != self._last_input:
             self.set_input(p)
 
     def set_input(self, p):
-        self._last_input = p
+        last, self._last_input = self._last_input, p
         self.v_input.set(p)
         src = Path(p)
         self.v_output.set(str(src.with_suffix('.epub')))
@@ -1385,6 +1434,11 @@ class App(QMainWindow):
             if (src.parent / name).is_file():
                 self.v_cover.set(str(src.parent / name))
                 break
+        else:
+            # 앞 책의 표지를 비운다. 첫 원고보다 먼저 고른 표지와, 같은 원고의 txt·md 를 오갈 때의 표지는 그대로 둔다
+            if last and Path(last).with_suffix('') != src.with_suffix('') and self.v_cover.get():
+                self.v_cover.set('')
+                self.write_log('원고 폴더에 cover 파일이 없어 앞 책의 표지를 비웠습니다.', 'warn')
         if src.suffix.lower() in ('.md', '.markdown'):
             self.load_meta_from_md(src)
         elif src.suffix.lower() == '.txt':
@@ -1450,7 +1504,7 @@ class App(QMainWindow):
 
     def update_cover_info(self):
         p = self.v_cover.get().strip()
-        self.cover_view.setPixmap(QPixmap())
+        self.cover_view.show_image(QImage())
         if not p:
             self.lbl_cover.setText('커버 없음')
             self.cover_view.setText('커버 이미지를\n이곳으로 끌어다 놓으세요')
@@ -1469,9 +1523,8 @@ class App(QMainWindow):
         self.lbl_cover.setText(f'{kind or "알 수 없는 형식"} · {size} · {path.stat().st_size // 1024:,} KB')
         img = QImage(str(path))
         if not img.isNull():
-            pm = QPixmap.fromImage(img).scaled(self.cover_view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
             self.cover_view.setText('')
-            self.cover_view.setPixmap(pm)
+            self.cover_view.show_image(img)
         else:
             self.cover_view.setText('미리 볼 수 없는 이미지')
 
@@ -1500,8 +1553,9 @@ class App(QMainWindow):
 
     def dropEvent(self, e):
         fonts = []
-        for u in e.mimeData().urls():
-            p = Path(u.toLocalFile())
+        paths = [Path(u.toLocalFile()) for u in e.mimeData().urls()]
+        # 원고를 먼저 연다. 함께 놓은 표지를 앞 책의 표지로 알고 비우지 않게 하려는 것이다
+        for p in sorted(paths, key=lambda p: p.suffix.lower() not in INPUT_EXTS):
             ext = p.suffix.lower()
             if ext in INPUT_EXTS:
                 self.set_input(str(p))
@@ -1555,7 +1609,8 @@ class App(QMainWindow):
             self.v_toc_depth.set(res['toc_depth'])
         self.v_verbose.set(res.get('verbose', False))
         if 'input' in res:
-            self.v_input.set(str(base / res['input']))
+            self._last_input = str(base / res['input'])
+            self.v_input.set(self._last_input)
         if 'output' in res:
             self.v_output.set(str(base / res['output']))
         if 'cover' in res:
@@ -2072,8 +2127,9 @@ class App(QMainWindow):
                 elif kind == 'dl_done':
                     self.installing = False
                     if msg[1]:
-                        self.pandoc_banner.show_msg('ok', 'pandoc 을 받았습니다', msg[2])
-                        self.check_pandoc(msg[2])
+                        self.check_pandoc(msg[2])   # 성공하면 띠를 숨기므로 안내는 그 뒤에 띄운다
+                        if self.pandoc_exe:
+                            self.pandoc_banner.show_msg('ok', 'pandoc 을 받았습니다', msg[2])
                     else:
                         self.pandoc_banner.show_msg('err', 'pandoc 을 받지 못했습니다', msg[2],
                                                     [('다시 시도', self.auto_install, 'primary'),
@@ -2209,8 +2265,11 @@ def selftest(out):
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
     lines, ok = [], True
     work = Path(tempfile.mkdtemp(prefix='epub_selftest_'))
+    os.environ.setdefault('TXT2EPUB_SETTINGS', str(work / 'settings.ini'))
     try:
         app = QApplication(sys.argv[:1])
+        korean = use_korean(app)
+        lines.append(f'한국어 단추: {korean}')
         apply_theme(app, 'light')
         md = work / '시험.md'
         md.write_text('---\ntitle: 시험 도서\nauthor: 호쌤\nlang: ko-KR\ndate: 2026\n---\n\n# 시험 도서\n\n## 1권\n\n### 1장\n\n'
@@ -2235,6 +2294,7 @@ def selftest(out):
                   and w.result.get('fonts') == len(BAT_DEFAULTS['fonts']))   # 내장 글꼴이 모두 담겼는지
         else:
             lines.append('convert: pandoc 없음 · 변환 시험 생략')
+        ok = ok and korean
         lines.append(f'resources: {sorted(p.name for p in RES_DIR.iterdir())}')
         try:   # 실제 릴리스를 읽어 본다. 네트워크가 없어 실패해도 점검 결과에는 영향이 없다
             rel = update.fetch_latest()
@@ -2242,6 +2302,7 @@ def selftest(out):
         except update.UpdateError as e:
             lines.append(f'update: 확인 실패 ({str(e).splitlines()[0]}) · 지금 {__version__}')
         w.close()
+        w.settings.sync()   # 작업 폴더를 지운 뒤에 다시 쓰지 않게 지금 저장한다
     except Exception:
         ok = False
         lines.append(traceback.format_exc())
@@ -2294,9 +2355,10 @@ def main(argv=None):
             Path(args.result_json).write_text(json.dumps({'status': 'busy'}, ensure_ascii=False), encoding='utf-8')
         return 1
     app.setApplicationName(APP_TITLE)
+    use_korean(app)
     app.setStyle('Fusion')
     app.setWindowIcon(QIcon(make_icon_pixmap(256)))
-    settings = QSettings('hossam', 'txt2epub')
+    settings = open_settings()
     apply_theme(app, settings.value('theme', 'system'))
     QGuiApplication.styleHints().colorSchemeChanged.connect(
         lambda _: settings.value('theme', 'system') == 'system' and apply_theme(app, 'system'))

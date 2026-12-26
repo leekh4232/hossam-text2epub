@@ -1,7 +1,14 @@
 """테스트 공통 준비: 화면 없이 돌리고, 사용자의 설정·홈 폴더·네트워크를 건드리지 않게 한다."""
+import atexit
 import os
+import shutil
+import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# 창 크기·테마·업데이트 설정을 임시 파일에 저장한다. 환경 변수라서 테스트가 띄우는 다른 프로세스에도 듣는다
+SETTINGS_DIR = tempfile.mkdtemp(prefix="txt2epub-test-settings-")
+atexit.register(shutil.rmtree, SETTINGS_DIR, ignore_errors=True)
+os.environ["TXT2EPUB_SETTINGS"] = os.path.join(SETTINGS_DIR, "settings.ini")
 
 import pytest
 
@@ -24,11 +31,7 @@ def isolated(tmp_path, monkeypatch):
 
 
 @pytest.fixture(scope="session")
-def qapp(tmp_path_factory):
-    from PySide6.QtCore import QSettings
+def qapp():
     from PySide6.QtWidgets import QApplication
 
-    # 창 크기·테마·업데이트 설정이 사용자의 실제 설정에 섞이지 않게 임시 ini 파일에 저장한다
-    QSettings.setDefaultFormat(QSettings.IniFormat)
-    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path_factory.mktemp("settings")))
     return QApplication.instance() or QApplication([])

@@ -46,6 +46,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="txt2epub_check_") as tmp:
         work = Path(tmp)
+        env["TXT2EPUB_SETTINGS"] = str(work / "settings.ini")  # 이 컴퓨터에서 쓰는 앱의 설정을 바꾸지 않는다
         out = work / "selftest.txt"
         run("--selftest", out)
         text = out.read_text(encoding="utf-8") if out.exists() else "(결과 파일 없음)"

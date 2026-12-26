@@ -17,6 +17,7 @@
   D. "N화. 장제목 (n)" / "N화 – 장제목(n)" / "N화. 장제목"
   E. "[NNN] 장제목 n." / "[NNN] 장제목"
      D·E 는 B 와 같이 ## 본편 / ## 에필로그 → ### 장 → #### 회차 로 만든다. (n)이 없는 회차는 ### 장만 만든다.
+  A·C 원고가 권 줄 없이 장이나 프롤로그로 시작하면 그 앞에 ## 본편 을 넣는다. 프롤로그 바로 뒤가 권이면 ## 프롤로그 로 둔다.
   첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 둔다.
 EPUB 목차는 2~3수준(권·장)으로 만든다: --shift-heading-level-by=-1 --toc-depth=2
 
@@ -115,6 +116,19 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
         out.append('#' * level + ' ' + text)
         out.append('')
 
+    def open_main():
+        """권 줄 없이 장이 먼저 나온 원고. 상위 제목이 없으면 뒤의 본문이 작품 소개로 묶이므로 본편을 연다."""
+        nonlocal in_main
+        if not h2_open[0]:
+            heading(2, '본편')
+            in_main = True
+            report['volumes'] += 1
+
+    def volume_follows():
+        """프롤로그 다음에 나오는 제목이 권인지."""
+        titles = (s for s in map(str.strip, lines[i:]) if looks_like_heading(s) and not RE_PROLOGUE.match(s))
+        return RE_VOLUME.match(next(titles, '')) is not None
+
     i = 0
     n = len(lines)
     # --- 앞부분: '# 제목' 줄과 작품 소개(첫 '---' 전까지) ---
@@ -131,8 +145,10 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
         i += 1
 
     desc = ' '.join(s for s in synopsis if s)
-    out += ['---', f'title: {yaml_str(title)}', f'author: {yaml_str(author)}',
-            'lang: ko-KR']
+    out += ['---', f'title: {yaml_str(title)}']
+    if author:   # 빈 값을 적으면 EPUB 에 빈 작가 칸이 들어가 규격 오류가 된다
+        out.append(f'author: {yaml_str(author)}')
+    out.append('lang: ko-KR')
     for key, val in (('publisher', publisher), ('date', date), ('rights', rights)):
         if val:
             out.append(f'{key}: {yaml_str(val)}')
@@ -197,6 +213,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             if m and len(s) <= 60:
                 kind, name, no = m.group(1) + (m.group(2) or ''), m.group(3).strip(), m.group(4)
                 key = ('C', kind, name)
+                open_main()
                 if cur_chapter != key:
                     heading(3, escape_md(f'{kind} {name}'))
                     cur_chapter = key
@@ -253,7 +270,11 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             m = RE_PROLOGUE.match(s)
             if m:
                 if cur_chapter != ('P', '프롤로그'):
-                    heading(3, '프롤로그')
+                    if not h2_open[0] and volume_follows():
+                        heading(2, '프롤로그')
+                    else:
+                        open_main()
+                        heading(3, '프롤로그')
                     cur_chapter = ('P', '프롤로그')
                     report['chapters'] += 1
                 heading(4, f'프롤로그 ({int(m.group(1))})')
@@ -281,6 +302,7 @@ def convert(lines, title, author, publisher='', date='', rights='', intro_title=
             m = RE_EPISODE.match(s)
             if m and m.group(1) and len(s) <= 60:
                 ch_no, ch_title, ep_no = int(m.group(1)), m.group(2).strip(), int(m.group(3))
+                open_main()
                 if cur_chapter != (ch_no, ch_title):
                     heading(3, f'{ch_no}장 {escape_md(ch_title)}')
                     cur_chapter = (ch_no, ch_title)
