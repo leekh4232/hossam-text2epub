@@ -21,7 +21,7 @@
   첫 회차 앞에 본문이 있으면 "## 작품 소개"(--intro-title 로 변경) 아래에 두고, 그 뒤에 권 줄 없이 나오는 장은 ## 본편 아래에 둔다.
 EPUB 목차는 2~3수준(권·장)으로 만든다: --shift-heading-level-by=-1 --toc-depth=2
 
-사용법: python txt2md.py 입력.txt [출력.md] [--title 제목] [--author 작가] [--publisher 출판사] [--date 날짜] [--rights 저작권]
+사용법: python txt2md.py 입력.txt [출력.md] [--title 제목] [--author 작가] [--publisher 출판사] [--date 날짜] [--rights 저작권] [--overwrite]
        python txt2md.py 입력.txt --analyze      # 변환 없이 제목 패턴 진단
 """
 import argparse
@@ -402,6 +402,16 @@ def decode(data):
     return None, None
 
 
+def add_overwrite(ap):
+    ap.add_argument('--overwrite', action='store_true', help='출력 파일이 이미 있으면 덮어씀 (기본: 멈춤)')
+
+
+def stop_if_exists(path, overwrite):
+    """손본 파일을 잃지 않게, 있는 파일은 --overwrite 를 줄 때만 덮어쓴다."""
+    if path.exists() and not overwrite:
+        sys.exit(f'출력 파일이 이미 있어 멈췄습니다: {path}\n덮어쓰려면 --overwrite 를 더하고, 남겨 두려면 다른 출력 이름을 주세요.')
+
+
 def write_text(path, text, encoding='utf-8'):
     """다 쓴 뒤에 바꿔 끼운다. 쓰다가 실패해도 그 자리에 있던 파일은 그대로 남는다."""
     part = path.with_name(path.name + '.part')
@@ -482,6 +492,7 @@ def main():
     ap.add_argument('--date', default='')
     ap.add_argument('--rights', default='')
     ap.add_argument('--intro-title', default='작품 소개', help='첫 회차 앞 본문을 묶을 ## 제목')
+    add_overwrite(ap)
     a = ap.parse_args()
 
     src = Path(a.input)
@@ -498,6 +509,7 @@ def main():
     dst = Path(a.output) if a.output else src.with_suffix('.md')
     if dst.exists() and dst.samefile(src):
         sys.exit(f'출력 파일이 입력 파일과 같습니다. 원고를 덮어쓰지 않도록 다른 이름을 주세요: {dst}')
+    stop_if_exists(dst, a.overwrite)
     title = a.title or book_title(lines, src.stem)
     md, rep = convert(lines, title, a.author, a.publisher, a.date, a.rights, a.intro_title)
     try:

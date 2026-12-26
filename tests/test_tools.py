@@ -204,6 +204,20 @@ def test_txt2md_command_never_overwrites_the_manuscript(tmp_path):
     assert "손본 원고" in src.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("tool, out", [("txt2md", "책.md"), ("merge_txt", "책.txt")])
+def test_tools_keep_an_existing_file_unless_told_to_overwrite(tmp_path, tool, out):
+    folder, out = tmp_path / "책", tmp_path / out
+    folder.mkdir()
+    for n in (1, 2):
+        (folder / f"{n}권.txt").write_text(f"{n}장 제목(1)\n본문\n", encoding="utf-8")
+    args = (folder,) if tool == "merge_txt" else (folder / "1권.txt", out)
+    out.write_text("손본 글", encoding="utf-8")
+    r = run(tool, *args)
+    assert r.returncode == 1 and "--overwrite" in r.stderr and out.read_text(encoding="utf-8") == "손본 글"
+    r = run(tool, *args, "--overwrite")
+    assert r.returncode == 0 and "본문" in out.read_text(encoding="utf-8-sig")
+
+
 def test_tools_report_a_missing_output_folder(tmp_path):
     for n in (1, 2):
         (tmp_path / f"{n}권.txt").write_text("1장 첫(1)\n가\n", encoding="utf-8")

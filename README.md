@@ -237,6 +237,8 @@ txt2epub merge_txt 폴더 -o 병합.txt --mark-volumes
 txt2epub check_epub 책.epub --title "도서명" --author "작가" --toc 4 --cover
 ```
 
+`txt2md` 와 `merge_txt` 는 출력 파일이 이미 있으면 덮어쓰지 않고 종료 코드 1 로 멈춥니다. 다시 만들 때는 `--overwrite` 를 더합니다. 원고 파일과 같은 이름으로는 `--overwrite` 를 주어도 저장하지 않습니다.
+
 소스에서는 `python txt2epub/txt2md.py …` 처럼 파일을 직접 실행해도 됩니다.
 
 ### 소스로 실행

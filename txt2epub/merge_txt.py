@@ -7,8 +7,8 @@
 - 원본 파일은 건드리지 않는다.
 
 사용법:
-  python merge_txt.py <폴더 또는 txt 여러 개> [-o 병합.txt] [--mark-volumes] [--dry-run]
-종료 코드: 0 정상, 2 번호 빠짐·중복 등 확인 필요 (병합 파일은 --dry-run 이 아니면 그래도 만든다)
+  python merge_txt.py <폴더 또는 txt 여러 개> [-o 병합.txt] [--mark-volumes] [--dry-run] [--overwrite]
+종료 코드: 0 정상, 1 만들지 못함(출력 파일이 이미 있음 등), 2 번호 빠짐·중복 등 확인 필요 (병합 파일은 --dry-run 이 아니면 그래도 만든다)
 """
 import argparse
 import re
@@ -17,9 +17,9 @@ import unicodedata
 from pathlib import Path
 
 try:
-    from .txt2md import decode, write_text
+    from .txt2md import add_overwrite, decode, stop_if_exists, write_text
 except ImportError:   # `python txt2epub/merge_txt.py` 로 파일을 직접 실행한 경우
-    from txt2md import decode, write_text
+    from txt2md import add_overwrite, decode, stop_if_exists, write_text
 
 RE_VOLUME_LINE = re.compile(r'^(\d+)권$')
 
@@ -49,6 +49,7 @@ def main():
     ap.add_argument('-o', '--output', help='병합 결과 (기본: <폴더 이름>.txt, 폴더 옆)')
     ap.add_argument('--mark-volumes', action='store_true', help='파일 앞에 "N권" 줄 삽입')
     ap.add_argument('--dry-run', action='store_true', help='병합하지 않고 목록·검사 결과만 출력')
+    add_overwrite(ap)
     a = ap.parse_args()
 
     if len(a.inputs) == 1 and Path(a.inputs[0]).is_dir():
@@ -69,6 +70,8 @@ def main():
     out = Path(a.output) if a.output else default_out
     if out.resolve() in {p.resolve() for p in files}:
         sys.exit('출력 파일이 입력 파일 중 하나와 같습니다.')
+    if not a.dry_run:
+        stop_if_exists(out, a.overwrite)
 
     problems = []
     nums = [file_number(p) for p in files]
