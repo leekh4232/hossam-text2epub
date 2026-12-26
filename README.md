@@ -3,6 +3,7 @@
 소설 txt 원고의 권·장·회차 제목을 찾아 목차를 만들고, 표지와 글꼴을 담은 EPUB 전자책으로 바꾸는 프로그램입니다. macOS 와 Windows 에서 쓸 수 있습니다. 변환은 내 컴퓨터에서 하고, 원고를 어디에도 올리지 않습니다.
 
 - 소개 페이지: <https://txt2epub.hossam.kr>
+- 사용법 매뉴얼: <https://txt2epub.hossam.kr/manual.html> (그림과 예제 파일로 따라 하기)
 - 내려받기: [최신 릴리스](https://github.com/leekh4232/hossam-text2epub/releases/latest)
 
 본인이 권리를 가졌거나 변환이 허용된 원고에만 사용해 주세요.
@@ -92,6 +93,8 @@ xattr -dr com.apple.quarantine "/Applications/Hossam Text2Epub.app"
 3. 「실행」을 누릅니다. 다음부터는 그냥 열립니다.
 
 ## 사용 방법
+
+설치부터 화면을 하나씩 보며 따라 하려면 [사용법 매뉴얼](https://txt2epub.hossam.kr/manual.html)을 보세요. 실습용 예제 파일도 함께 있습니다.
 
 ### 화면에서 변환
 

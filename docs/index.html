@@ -71,7 +71,7 @@
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); text-decoration: none; }
   .brand img { width: 28px; height: 28px; border-radius: 7px; }
   .head nav { margin-left: auto; display: flex; gap: 22px; font-size: 15px; }
-  .head nav a { color: var(--ink-2); text-decoration: none; }
+  .head nav a { color: var(--ink-2); text-decoration: none; white-space: nowrap; }
   .head nav a:hover { color: var(--accent-deep); }
 
   /* 첫 화면 */
@@ -224,13 +224,14 @@
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="28" height="28">Hossam Text2Epub</a>
     <nav aria-label="차례">
+      <a href="manual.html">사용법</a>
       <a href="#ai">AI로 쓰기</a>
       <a class="opt" href="#features">하는 일</a>
       <a class="opt" href="#screens">화면</a>
       <a href="#download">내려받기</a>
-      <a href="#install">설치</a>
+      <a class="opt" href="#install">설치</a>
       <a class="opt" href="#update">업데이트</a>
-      <a href="https://github.com/leekh4232/hossam-text2epub">GitHub</a>
+      <a class="opt" href="https://github.com/leekh4232/hossam-text2epub">GitHub</a>
     </nav>
   </div>
 </header>
@@ -249,6 +250,7 @@
           <a class="btn line" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-windows-x64.exe">Windows용 내려받기<small>64비트 · exe</small></a>
         </div>
         <p class="meta"><span data-version>최신 버전</span> · MIT 라이선스 · <a href="https://github.com/leekh4232/hossam-text2epub/releases">이전 버전과 변경 내용</a></p>
+        <p class="meta">처음이신가요? <a href="manual.html">그림으로 따라 하는 사용법</a></p>
       </div>
 
       <div class="turn" role="img" aria-label="txt 원고의 제목 줄이 전자책의 목차와 본문으로 바뀌는 모습">
@@ -402,6 +404,7 @@
           <a class="btn" href="https://github.com/leekh4232/hossam-text2epub/releases/latest/download/Hossam-Text2Epub-windows-x64.exe">Windows용 내려받기</a>
         </div>
       </div>
+      <p class="note">내려받은 다음에는 <a href="manual.html">그림으로 따라 하는 사용법</a>을 보세요. 설치부터 첫 전자책 만들기까지 예제 파일로 연습할 수 있습니다.</p>
       <p class="note">변환에는 <a href="https://pandoc.org/">pandoc</a> 이 필요합니다. 컴퓨터에 없으면 프로그램이 알려 주고, 「자동 설치」를 누르면 pandoc 공식 배포판을 받아 둡니다. 관리자 권한은 필요 없습니다.</p>
       <p class="note plain">본인이 권리를 가졌거나 변환이 허용된 원고에만 사용해 주세요.</p>
     </div>

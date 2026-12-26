@@ -20,6 +20,7 @@
 
 - [README (전체 설명)](https://raw.githubusercontent.com/leekh4232/hossam-text2epub/main/README.md): AI로 쓰기, 설치, 사용 방법, 명령줄 인자, 자동 업데이트, 빌드와 배포, 출처와 라이선스
 - [소개 페이지](https://txt2epub.hossam.kr/): AI로 쓰기, 기능 요약, 화면, 내려받기
+- [사용법 매뉴얼](https://txt2epub.hossam.kr/manual.html): 그림으로 따라 하는 설치와 실습, 기능별 사용법, 문제 해결
 
 ## Optional
 
