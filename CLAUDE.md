@@ -8,4 +8,4 @@
 
 - README.md: 저장소 맨 위의 `README.md`
 - 앱 소개 웹 페이지: https://hossam.kr/apps/hossam-text2epub/ , 원본은 [hossam-main](https://github.com/leekh4232/hossam-main) 저장소의 `apps/hossam-text2epub/` 폴더(2026-12-26에 이 저장소의 `docs/`에서 옮김)
-- 블로그의 HossamApps 페이지: https://blog.hossam.kr/apps/ , 원본은 `hossam-blog` 저장소 `blog` 가지의 `_data/apps.yml`에 있는 「txt2epub」 카드와 카드 그림 `assets/img/apps/txt2epub.jpg`(고치지 않고 하린에게 넘김)
+- 블로그의 HossamApps 페이지: https://blog.hossam.kr/apps/ , 원본은 [hossam-main](https://github.com/leekh4232/hossam-main) 저장소의 `apps.json`에 있는 「Hossam Text2Epub」 카드와 카드 그림 `assets/apps/txt2epub.jpg`(고치지 않고 똘똘이에게 넘김)
