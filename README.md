@@ -297,6 +297,7 @@ python tools/check_build.py
 ```
 
 - macOS 에서는 `dist/Hossam Text2Epub.app`, Windows 에서는 `dist/Hossam Text2Epub.exe` 가 만들어집니다. 각 OS 의 실행 파일은 그 OS 에서만 만들 수 있습니다.
+- Windows 에서는 빌드할 때 PyInstaller 부트로더도 소스에서 다시 만들므로 Visual Studio C++ 빌드 도구가 필요합니다. 백신이 임시 파일을 붙잡고 있을 때 「Failed to remove temporary directory」 경고 창이 떠서 프로그램이 끝나지 않는 문제를 막습니다(`tools/quiet_bootloader.py`).
 - `tools/check_build.py` 는 빌드한 프로그램을 실제로 실행해 자체 점검, 명령줄 변환, 원고 도구를 확인합니다.
 - 경로에 대괄호(`[`, `]`)가 들어 있는 폴더에서 빌드하면 실행할 때 `No module named '_pyi_rth_utils'` 오류가 납니다. 대괄호가 없는 경로로 복사해 빌드하세요.
 - `v` 로 시작하는 태그를 push 하면 GitHub Actions 의 `build` 워크플로가 두 OS 에서 테스트·빌드·점검을 한 뒤 결과를 릴리스에 첨부합니다. Actions 화면에서 수동으로 실행하면 빌드만 확인합니다.

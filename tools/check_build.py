@@ -6,6 +6,7 @@
 점검하는 것
 - --selftest: 창 만들기, 내장 리소스, (pandoc 이 있으면) 실제 변환, GitHub 릴리스 조회
 - --check: 화면 없는 명령이 출력과 종료 코드를 돌려주는지
+- (윈도우) 백신 등이 임시 파일을 붙잡고 있어도 경고 창 없이 끝나는지
 - txt2md → --auto 변환 → check_epub: 다른 프로그램(스킬 등)이 명령줄로 맡기는 흐름이 실행 파일 하나로 되는지
 """
 import json
@@ -13,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +26,24 @@ def find_app():
     if sys.platform == "darwin":
         return ROOT / "dist" / f"{name}.app" / "Contents" / "MacOS" / name
     return ROOT / "dist" / (f"{name}.exe" if sys.platform == "win32" else name)
+
+
+def ends_with_locked_file(app, env, tmp):
+    """풀어 둔 DLL 하나를 붙잡은 채 --check 가 끝나는지 본다. (끝났는지, 걸린 초)"""
+    tmp.mkdir()
+    start = time.monotonic()
+    process = subprocess.Popen([str(app), "--check"], env={**env, "TEMP": str(tmp), "TMP": str(tmp)},
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while not (found := list(tmp.glob("_MEI*/python3*.dll"))) and time.monotonic() - start < 60:
+        time.sleep(0.02)
+    with open(found[0], "rb"):  # 파이썬이 연 파일은 닫을 때까지 지워지지 않는다
+        try:
+            process.wait(90)
+            ended = True
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+            ended = False
+    return ended, time.monotonic() - start
 
 
 def main():
@@ -58,6 +78,10 @@ def main():
         code, stdout = run("--check")
         check("pandoc·내장 리소스 확인(--check)", "내장 리소스: 정상" in stdout if converted else "pandoc 없음" in stdout,
               f"종료 코드 {code}\n{stdout}")
+
+        if sys.platform == "win32":
+            ended, seconds = ends_with_locked_file(app, env, work / "locked")
+            check("임시 파일이 붙잡혀 있어도 끝남", ended, f"{seconds:.1f}초")
 
         txt = work / "원고.txt"
         txt.write_text(MANUSCRIPT, encoding="utf-8")

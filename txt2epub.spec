@@ -37,4 +37,8 @@ if sys.platform == "darwin":
                     "LSApplicationCategoryType": "public.app-category.productivity"},
     )
 else:
+    if sys.platform == "win32":
+        sys.path.insert(0, "tools")
+        import quiet_bootloader
+        quiet_bootloader.install()
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=name, console=False, icon=str(icon))
